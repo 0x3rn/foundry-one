@@ -1146,3 +1146,374 @@ test("Supabase auth service handles search/filter, CRUD, recovery, provider conf
       !err.message.includes(credentials.serviceRoleKey),
   );
 });
+
+test("Supabase storage service supports bucket CRUD, object operations, bounded signed URLs, analytics, and exposure auditing", async () => {
+  const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+  const bucketsState = [
+    {
+      id: "avatars",
+      name: "avatars",
+      public: true,
+      file_size_limit: 5_242_880,
+      allowed_mime_types: ["image/png", "image/jpeg"],
+      created_at: "2026-08-01T00:00:00.000Z",
+      updated_at: "2026-10-01T00:00:00.000Z",
+    },
+    {
+      id: "private-docs",
+      name: "private-docs",
+      public: false,
+      created_at: "2026-08-15T00:00:00.000Z",
+      updated_at: "2026-10-15T00:00:00.000Z",
+    },
+  ];
+
+  const storageHttpClient: SupabaseHttpClient = {
+    async request(url, init) {
+      requests.push({ url, method: init.method, body: init.body });
+
+      if (url === "https://foundry.supabase.co/storage/v1/bucket" && init.method === "GET") {
+        return { status: 200, json: async () => bucketsState };
+      }
+
+      if (url === "https://foundry.supabase.co/storage/v1/bucket" && init.method === "POST") {
+        const parsed = JSON.parse(String(init.body)) as {
+          id: string;
+          name: string;
+          public: boolean;
+        };
+        bucketsState.push({
+          id: parsed.id,
+          name: parsed.name,
+          public: parsed.public,
+          file_size_limit: 10_485_760,
+          allowed_mime_types: ["application/pdf"],
+          created_at: "2026-11-13T00:00:00.000Z",
+          updated_at: "2026-11-13T00:00:00.000Z",
+        });
+        return { status: 200, json: async () => ({ name: parsed.name }) };
+      }
+
+      if (
+        url.startsWith("https://foundry.supabase.co/storage/v1/bucket/") &&
+        init.method === "GET"
+      ) {
+        const id = decodeURIComponent(url.split("/bucket/")[1] ?? "");
+        const bucket = bucketsState.find((b) => b.id === id);
+        return bucket
+          ? { status: 200, json: async () => bucket }
+          : { status: 404, json: async () => ({ message: "Bucket not found" }) };
+      }
+
+      if (
+        url.startsWith("https://foundry.supabase.co/storage/v1/bucket/") &&
+        init.method === "PUT"
+      ) {
+        const id = decodeURIComponent(url.split("/bucket/")[1] ?? "");
+        const parsed = JSON.parse(String(init.body)) as { public: boolean };
+        const bucket = bucketsState.find((b) => b.id === id);
+        if (bucket) bucket.public = parsed.public;
+        return { status: 200, json: async () => ({ message: "Successfully updated" }) };
+      }
+
+      if (
+        url === "https://foundry.supabase.co/storage/v1/bucket/private-docs" &&
+        init.method === "DELETE"
+      ) {
+        return {
+          status: 400,
+          json: async () => ({
+            message: `Bucket cannot be deleted with ${credentials.serviceRoleKey} token=abc123 until emptied`,
+          }),
+        };
+      }
+
+      if (
+        url === "https://foundry.supabase.co/storage/v1/bucket/temp-bucket" &&
+        init.method === "DELETE"
+      ) {
+        return { status: 200, json: async () => ({ message: "Deleted" }) };
+      }
+
+      if (
+        url === "https://foundry.supabase.co/storage/v1/object/list/private-docs" &&
+        init.method === "POST"
+      ) {
+        const parsed = JSON.parse(String(init.body)) as { prefix?: string };
+        if (parsed.prefix === "2026/") {
+          return {
+            status: 200,
+            json: async () => [
+              {
+                id: "obj-2",
+                name: "summary.json",
+                updated_at: "2026-11-12T00:00:00.000Z",
+                metadata: { size: 32, mimetype: "application/json" },
+              },
+            ],
+          };
+        }
+        return {
+          status: 200,
+          json: async () => [
+            { id: null, name: "2026", metadata: null },
+            {
+              id: "obj-1",
+              name: "page.html",
+              updated_at: "2026-11-10T00:00:00.000Z",
+              metadata: { size: 25, mimetype: "text/html", cacheControl: "max-age=60" },
+            },
+          ],
+        };
+      }
+
+      if (
+        url === "https://foundry.supabase.co/storage/v1/object/list/temp-bucket" &&
+        init.method === "POST"
+      ) {
+        return {
+          status: 200,
+          json: async () => [
+            {
+              id: "obj-tmp",
+              name: "stale.tmp",
+              updated_at: "2026-01-01T00:00:00.000Z",
+              metadata: { size: 0, mimetype: "application/octet-stream" },
+            },
+          ],
+        };
+      }
+
+      if (
+        url.startsWith("https://foundry.supabase.co/storage/v1/object/list/") &&
+        init.method === "POST"
+      ) {
+        return { status: 200, json: async () => [] };
+      }
+
+      if (
+        url === "https://foundry.supabase.co/storage/v1/object/private-docs/2026/note.txt" &&
+        init.method === "POST"
+      ) {
+        return { status: 200, json: async () => ({ Key: "private-docs/2026/note.txt" }) };
+      }
+
+      if (
+        url ===
+          "https://foundry.supabase.co/storage/v1/object/authenticated/private-docs/page.html" &&
+        init.method === "GET"
+      ) {
+        const bytes = new TextEncoder().encode("<script>alert(1)</script>");
+        return {
+          status: 200,
+          headers: { "content-type": "text/html", etag: '"etag-html"' },
+          json: async () => ({}),
+          arrayBuffer: async () => bytes.buffer,
+        };
+      }
+
+      if (
+        url ===
+          "https://foundry.supabase.co/storage/v1/object/sign/private-docs/2026/summary.json" &&
+        init.method === "POST"
+      ) {
+        return {
+          status: 200,
+          json: async () => ({
+            signedURL: "/object/sign/private-docs/2026/summary.json?token=signed-ephemeral",
+          }),
+        };
+      }
+
+      if (
+        url === "https://foundry.supabase.co/storage/v1/object/move" ||
+        url === "https://foundry.supabase.co/storage/v1/object/copy" ||
+        url.startsWith("https://foundry.supabase.co/storage/v1/object/")
+      ) {
+        return { status: 200, json: async () => ({ message: "ok" }) };
+      }
+
+      return { status: 404, json: async () => ({ message: "Not found" }) };
+    },
+  };
+
+  let inFlight = 0;
+  const dbClient: SupabaseDatabaseClient = {
+    async query(sql) {
+      inFlight += 1;
+      assert.equal(inFlight, 1, "storage Postgres queries must run sequentially");
+      try {
+        if (sql.includes("has_table_privilege")) {
+          return [{ allowed: true }] as never;
+        }
+        if (sql.includes("GROUP BY bucket_id")) {
+          return [
+            {
+              bucket_id: "private-docs",
+              object_count: "2",
+              total_bytes: "2048",
+              last_modified_at: "2026-11-12T00:00:00.000Z",
+            },
+          ] as never;
+        }
+        if (sql.includes("INTERVAL '30 days'")) {
+          return [
+            {
+              id: "obj-orphan",
+              bucket_id: "private-docs",
+              name: "tmp/aborted.tmp",
+              size_bytes: "0",
+              mime_type: "application/octet-stream",
+              cache_control: null,
+              created_at: "2026-09-01T00:00:00.000Z",
+              updated_at: "2026-09-01T00:00:00.000Z",
+              last_accessed_at: null,
+            },
+          ] as never;
+        }
+        if (sql.includes("ORDER BY size_bytes DESC")) {
+          return [
+            {
+              id: "obj-big",
+              bucket_id: "private-docs",
+              name: "2026/summary.json",
+              size_bytes: "2048",
+              mime_type: "application/json",
+              cache_control: "max-age=60",
+              created_at: "2026-11-01T00:00:00.000Z",
+              updated_at: "2026-11-12T00:00:00.000Z",
+              last_accessed_at: null,
+            },
+          ] as never;
+        }
+        if (sql.includes("GROUP BY 1")) {
+          return [
+            { mime_type: "application/json", object_count: "2", total_bytes: "2048" },
+          ] as never;
+        }
+        if (sql.includes("pg_class")) {
+          return [
+            { relname: "objects", relrowsecurity: false },
+            { relname: "buckets", relrowsecurity: true },
+          ] as never;
+        }
+        if (sql.includes("pg_policies")) {
+          return [
+            {
+              tablename: "objects",
+              policyname: "Public allow all",
+              cmd: "SELECT",
+              roles: ["anon"],
+              qual: "true",
+              with_check: null,
+            },
+          ] as never;
+        }
+        return [] as never;
+      } finally {
+        inFlight -= 1;
+      }
+    },
+    async end() {},
+  };
+
+  const provider = createSupabaseProvider(
+    {
+      ...credentials,
+      databaseUrl: "postgresql://postgres:secret@db.foundry.supabase.co:5432/postgres",
+    },
+    storageHttpClient,
+    dbClient,
+  );
+  const storage = provider.services.storage;
+  assert.ok(storage);
+
+  const buckets = await storage.listBuckets?.();
+  assert.equal(buckets?.length, 2);
+  assert.equal(buckets?.find((b) => b.id === "private-docs")?.totalBytes, 2048);
+
+  const createdBucket = await storage.createBucket?.({ id: "temp-bucket", public: false });
+  assert.equal(createdBucket?.id, "temp-bucket");
+
+  const updatedBucket = await storage.updateBucket?.("temp-bucket", { public: true });
+  assert.equal(updatedBucket?.public, true);
+
+  // Folders and objects normalize prefixes cleanly.
+  const listing = await storage.listObjects?.({ bucket: "private-docs" });
+  assert.equal(listing?.items.length, 2);
+  assert.equal(listing?.items[0]?.isFolder, true);
+  assert.equal(listing?.items[0]?.path, "2026/");
+
+  // HTML preview stays strictly non-executable source text.
+  const htmlPreview = await storage.previewObject?.("private-docs", "page.html");
+  assert.equal(htmlPreview?.mode, "text");
+  assert.equal(htmlPreview?.textContent, "<script>alert(1)</script>");
+  assert.ok(
+    requests.some((req) => req.url.includes("/storage/v1/object/authenticated/private-docs/")),
+  );
+  assert.equal(
+    requests.some((req) => req.url.includes("/storage/v1/object/public/")),
+    false,
+  );
+
+  // Private objects get ephemeral signed URLs (never permanent public URLs).
+  const signed = await storage.createSignedUrl?.("private-docs", "2026/summary.json", 99_999);
+  assert.equal(signed?.expiresInSeconds, 3600);
+  assert.equal(
+    signed?.signedUrl,
+    "https://foundry.supabase.co/storage/v1/object/sign/private-docs/2026/summary.json?token=signed-ephemeral",
+  );
+
+  await storage.uploadObject?.({
+    bucket: "private-docs",
+    path: "2026/note.txt",
+    bytes: new TextEncoder().encode("hello"),
+    contentType: "text/plain",
+    upsert: true,
+  });
+  await storage.moveObject?.({
+    sourceBucket: "private-docs",
+    sourcePath: "2026/note.txt",
+    destinationPath: "2026/renamed.txt",
+  });
+  await storage.copyObject?.({
+    sourceBucket: "private-docs",
+    sourcePath: "2026/renamed.txt",
+    destinationBucket: "avatars",
+    destinationPath: "copied.txt",
+  });
+
+  // Errors never leak credentials or signed URL tokens.
+  await assert.rejects(
+    () => storage.deleteBucket?.("private-docs"),
+    (err: unknown) =>
+      err instanceof ProviderError &&
+      err.code === "invalid_configuration" &&
+      !err.message.includes("service-role-secret") &&
+      !err.message.includes("abc123"),
+  );
+
+  // Emptying bucket deletes objects before calling DELETE /bucket/{id}.
+  const emptyDeleted = await storage.deleteBucket?.("temp-bucket", { emptyFirst: true });
+  assert.equal(emptyDeleted?.deleted, true);
+  assert.equal(emptyDeleted?.removedObjects, 1);
+
+  const analytics = await storage.getStorageAnalytics?.();
+  assert.equal(analytics?.source, "postgres");
+  assert.equal(analytics?.totalBytes, 2048);
+  assert.equal(analytics?.largestFiles[0]?.path, "2026/summary.json");
+  assert.equal(analytics?.orphanCandidates[0]?.reason, "temporary_prefix");
+
+  const exposure = await storage.inspectStorageExposure?.();
+  assert.equal(exposure?.status, "available");
+  assert.ok(exposure?.warnings.some((w) => w.category === "public_bucket"));
+  assert.ok(exposure?.warnings.some((w) => w.category === "missing_rls"));
+  assert.ok(exposure?.warnings.some((w) => w.category === "permissive_policy"));
+
+  // Without DB, analytics degrades cleanly to Storage API traversal and exposure returns honest partial state.
+  const restOnlyProvider = createSupabaseProvider(credentials, storageHttpClient);
+  const restAnalytics = await restOnlyProvider.services.storage?.getStorageAnalytics?.();
+  assert.equal(restAnalytics?.source, "storage_api");
+  const restExposure = await restOnlyProvider.services.storage?.inspectStorageExposure?.();
+  assert.equal(restExposure?.status, "partial");
+});

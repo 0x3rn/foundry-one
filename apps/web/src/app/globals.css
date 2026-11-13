@@ -4007,3 +4007,274 @@ kbd {
     justify-content: center;
   }
 }
+
+/* Storage Manager */
+.foundry-storage-manager {
+  border-top: 1px solid var(--line);
+}
+.foundry-storage-explorer,
+.foundry-storage-exposure,
+.foundry-storage-analytics {
+  display: grid;
+  gap: 12px;
+}
+.foundry-storage-bucket-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 25px;
+}
+.foundry-storage-bucket-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.foundry-storage-bucket-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--ink-soft);
+  font-size: 10px;
+  cursor: pointer;
+}
+.foundry-storage-bucket-pill.is-active {
+  border-color: var(--ink);
+  background: var(--panel-muted);
+  color: var(--ink);
+  box-shadow: inset 0 -2px var(--amber);
+}
+.foundry-storage-bucket-pill small {
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+.foundry-storage-bucket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.foundry-storage-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 8px;
+}
+.foundry-storage-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.foundry-storage-breadcrumbs button {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  cursor: pointer;
+}
+.foundry-storage-breadcrumbs button.is-active {
+  border-color: var(--amber);
+  color: var(--ink);
+  font-weight: 650;
+}
+.foundry-storage-selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 25px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--line));
+  border-radius: 7px;
+  background: var(--panel-muted);
+  font-size: 10px;
+}
+.foundry-storage-selection-bar > div {
+  display: flex;
+  gap: 8px;
+}
+.foundry-storage-danger-box {
+  display: grid;
+  gap: 8px;
+  margin: 0 25px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 55%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 8%, var(--panel));
+}
+.foundry-storage-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+}
+.foundry-storage-confirm-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.foundry-storage-confirm-row input {
+  min-width: 220px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 10px;
+}
+.foundry-storage-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.95fr);
+  gap: 14px;
+  padding: 0 25px 22px;
+}
+.foundry-storage-table-panel,
+.foundry-storage-inspector {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.foundry-storage-table-panel tr.is-selected {
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+}
+.foundry-storage-inspector-empty {
+  display: grid;
+  gap: 6px;
+  padding: 28px 18px;
+  text-align: center;
+}
+.foundry-storage-text-preview {
+  max-height: 240px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.45;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.foundry-storage-image-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  object-fit: contain;
+  background: var(--panel);
+}
+.foundry-storage-inline-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.foundry-storage-inline-controls select,
+.foundry-storage-signed-output input,
+.foundry-storage-transfer-fields select,
+.foundry-storage-transfer-fields input {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 10px;
+}
+.foundry-storage-signed-output {
+  display: grid;
+  gap: 4px;
+}
+.foundry-storage-transfer-fields {
+  display: grid;
+  gap: 8px;
+}
+.foundry-storage-transfer-fields label {
+  display: grid;
+  gap: 4px;
+  font-size: 9px;
+  color: var(--ink-faint);
+}
+.foundry-storage-subcard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.foundry-storage-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 25px;
+}
+.foundry-storage-kpi-card {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.foundry-storage-kpi-card span {
+  color: var(--ink-faint);
+  font-size: 9px;
+  text-transform: uppercase;
+}
+.foundry-storage-kpi-card strong {
+  color: var(--ink);
+  font-size: 15px;
+}
+.foundry-storage-warnings-list,
+.foundry-storage-analytics-grid {
+  display: grid;
+  gap: 10px;
+  padding: 0 25px 22px;
+}
+.foundry-storage-analytics-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.foundry-storage-analytics > .foundry-auth-subcard {
+  margin: 0 25px 22px;
+}
+.foundry-storage-warning-card {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.foundry-storage-warning-card p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.foundry-storage-warning-card small {
+  color: var(--ink-faint);
+  font-size: 9px;
+}
+@media (max-width: 960px) {
+  .foundry-storage-split,
+  .foundry-storage-analytics-grid,
+  .foundry-storage-kpi-row {
+    grid-template-columns: 1fr;
+  }
+}

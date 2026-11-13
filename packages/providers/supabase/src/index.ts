@@ -31,7 +31,6 @@ import type {
   DatabaseSchemaSnapshot,
   DatabaseTableMaintenance,
   DatabaseTableSnapshot,
-  NormalizedFile,
   NormalizedColumn,
   NormalizedTable,
   NormalizedRow,
@@ -51,6 +50,7 @@ import {
 } from "@foundry/providers-core";
 import type { ProviderCapabilities } from "@foundry/types";
 import { SupabaseAuthService } from "./auth";
+import { SupabaseStorageService } from "./storage";
 
 const SUPABASE_MANAGEMENT_API = "https://api.supabase.com";
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -64,7 +64,10 @@ export interface SupabaseCredentials {
 
 export interface SupabaseHttpResponse {
   readonly status: number;
+  readonly headers?: Readonly<Record<string, string>>;
   json(): Promise<unknown>;
+  text?(): Promise<string>;
+  arrayBuffer?(): Promise<ArrayBuffer>;
 }
 
 export interface SupabaseHttpClient {
@@ -73,7 +76,7 @@ export interface SupabaseHttpClient {
     init: {
       readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
       readonly headers: Readonly<Record<string, string>>;
-      readonly body?: string;
+      readonly body?: string | Uint8Array;
     },
   ): Promise<SupabaseHttpResponse>;
 }
@@ -142,15 +145,23 @@ function defaultHttpClient(timeoutMs = DEFAULT_TIMEOUT_MS): SupabaseHttpClient {
       const controller = new globalThis.AbortController();
       const timeout = setTimeout(() => controller.abort(), timeoutMs);
       try {
+        const body = init.body instanceof Uint8Array ? new Uint8Array(init.body) : init.body;
         const response = await globalThis.fetch(url, {
           method: init.method,
           headers: init.headers,
-          ...(init.body !== undefined ? { body: init.body } : {}),
+          ...(body !== undefined ? { body } : {}),
           signal: controller.signal,
+        });
+        const normalizedHeaders: Record<string, string> = {};
+        response.headers.forEach((value, key) => {
+          normalizedHeaders[key.toLowerCase()] = value;
         });
         return {
           status: response.status,
+          headers: normalizedHeaders,
           json: async () => response.json(),
+          text: async () => response.text(),
+          arrayBuffer: async () => response.arrayBuffer(),
         };
       } finally {
         clearTimeout(timeout);
@@ -2005,9 +2016,11 @@ export class SupabaseProvider implements BackendProvider {
       databaseClient: this.databaseClient,
       projectReference: projectReference(this.credentials.projectUrl),
     });
-    const storage: StorageProvider = {
-      listFiles: (bucket, cursor) => this.listFiles(bucket, cursor),
-    };
+    const storage: StorageProvider = new SupabaseStorageService({
+      credentials: this.credentials,
+      client: this.client,
+      databaseClient: this.databaseClient,
+    });
     const database: DatabaseProvider | undefined = this.databaseClient
       ? createDatabaseProvider(credentials.databaseUrl as string, this.databaseClient, {
           credentials: this.credentials,
@@ -2137,42 +2150,9 @@ export class SupabaseProvider implements BackendProvider {
     }
     return this.capabilities;
   }
-
-  private async listFiles(
-    bucket?: string,
-    _cursor?: string,
-  ): Promise<ProviderPage<NormalizedFile>> {
-    const endpoint = bucket
-      ? `${this.credentials.projectUrl}/storage/v1/object/list/${encodeURIComponent(bucket)}`
-      : `${this.credentials.projectUrl}/storage/v1/bucket`;
-    const response = await this.client.request(endpoint, {
-      method: bucket ? "POST" : "GET",
-      headers: { ...projectHeaders(this.credentials), "Content-Type": "application/json" },
-    });
-    if (response.status < 200 || response.status >= 300) {
-      throw normalizeHttpError(response.status, "supabase", "list Supabase storage files");
-    }
-
-    const items = asRecords(await response.json()).map((file) => {
-      const id = asString(file.id) ?? asString(file.name) ?? "unknown";
-      const name = asString(file.name) ?? "unknown";
-      const updatedAt = asString(file.updated_at);
-      const metadata =
-        file.metadata && typeof file.metadata === "object"
-          ? (file.metadata as Record<string, unknown>)
-          : undefined;
-      const contentType = asString(metadata?.mimetype);
-      return {
-        id,
-        name,
-        bucket: bucket ?? "default",
-        ...(contentType ? { contentType } : {}),
-        ...(updatedAt ? { updatedAt } : {}),
-      };
-    });
-    return { items };
-  }
 }
+
+export { SupabaseStorageService, type SupabaseStorageServiceContext } from "./storage";
 
 export class SupabaseProviderFactory implements BackendProviderFactory {
   readonly name = "supabase" as const;

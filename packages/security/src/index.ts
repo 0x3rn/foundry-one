@@ -129,6 +129,7 @@ export type SensitiveAction =
   | "collection.delete"
   | "user.delete"
   | "bucket.delete"
+  | "storage.delete"
   | "auth.rules.change"
   | "sql.destructive";
 
@@ -139,6 +140,7 @@ const confirmationActions: readonly SensitiveAction[] = [
   "collection.delete",
   "user.delete",
   "bucket.delete",
+  "storage.delete",
   "auth.rules.change",
   "sql.destructive",
 ];

@@ -5,6 +5,7 @@ import { capabilityIsAvailable, filterItems, paginateItems, type CapabilityKey }
 import { SupabaseConnectionWizard } from "@/components/supabase-connection-wizard";
 import { AuthManager } from "@/components/auth-manager";
 import { DatabaseExplorer } from "@/components/database-explorer";
+import { StorageManager } from "@/components/storage-manager";
 import {
   buildControlCenterSummary,
   formatBytes,
@@ -139,12 +140,12 @@ export function DashboardShell({
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [renewalConnectionId, setRenewalConnectionId] = useState<string | undefined>();
   const [selectedProjectId, setSelectedProjectId] = useState(projectId);
-  const [activeNav, setActiveNav] = useState<"overview" | "database" | "authentication">(
-    "overview",
-  );
-  const [activeProjectSurface, setActiveProjectSurface] = useState<"database" | "authentication">(
-    "database",
-  );
+  const [activeNav, setActiveNav] = useState<
+    "overview" | "database" | "authentication" | "storage"
+  >("overview");
+  const [activeProjectSurface, setActiveProjectSurface] = useState<
+    "database" | "authentication" | "storage"
+  >("database");
 
   const summary = useMemo(() => buildControlCenterSummary(controlCenter), [controlCenter]);
   const selectedProject = useMemo(
@@ -312,6 +313,9 @@ export function DashboardShell({
                       } else if (item.key === "authentication") {
                         setActiveNav("authentication");
                         setActiveProjectSurface("authentication");
+                      } else if (item.key === "storage") {
+                        setActiveNav("storage");
+                        setActiveProjectSurface("storage");
                       }
                       setIsNavOpen(false);
                     }}
@@ -796,99 +800,110 @@ export function DashboardShell({
                   </span>
                 ))}
               </div>
-              <div
-                className="foundry-project-surface-tabs"
-                role="tablist"
-                aria-label="Project surfaces"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={
-                    activeProjectSurface === "database" &&
-                    !(
-                      !(
-                        capabilities.database ||
-                        capabilities.relationalDatabase ||
-                        capabilities.sql
-                      ) && capabilities.authentication
-                    )
-                  }
-                  disabled={
-                    !(capabilities.database || capabilities.relationalDatabase || capabilities.sql)
-                  }
-                  className={
-                    activeProjectSurface === "database" &&
-                    !(
-                      !(
-                        capabilities.database ||
-                        capabilities.relationalDatabase ||
-                        capabilities.sql
-                      ) && capabilities.authentication
-                    )
-                      ? "is-active"
-                      : ""
-                  }
-                  onClick={() => {
-                    setActiveProjectSurface("database");
-                    setActiveNav("database");
-                  }}
-                >
-                  Database Explorer
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={
-                    activeProjectSurface === "authentication" ||
-                    (!(
-                      capabilities.database ||
-                      capabilities.relationalDatabase ||
-                      capabilities.sql
-                    ) &&
-                      Boolean(capabilities.authentication))
-                  }
-                  disabled={!capabilities.authentication}
-                  className={
-                    activeProjectSurface === "authentication" ||
-                    (!(
-                      capabilities.database ||
-                      capabilities.relationalDatabase ||
-                      capabilities.sql
-                    ) &&
-                      Boolean(capabilities.authentication))
-                      ? "is-active"
-                      : ""
-                  }
-                  onClick={() => {
-                    setActiveProjectSurface("authentication");
-                    setActiveNav("authentication");
-                  }}
-                >
-                  Authentication
-                </button>
-              </div>
-              {activeProjectSurface === "authentication" ||
-              (!(capabilities.database || capabilities.relationalDatabase || capabilities.sql) &&
-                capabilities.authentication) ? (
-                capabilities.authentication ? (
-                  <AuthManager
-                    projectId={selectedProject.id}
-                    projectName={selectedProject.name}
-                    foundryUserEmail={user.email}
-                  />
-                ) : (
-                  <div className="foundry-database-empty foundry-database-empty-inset">
-                    Authentication management is unavailable until provider auth access is checked.
-                  </div>
-                )
-              ) : capabilities.database || capabilities.relationalDatabase || capabilities.sql ? (
-                <DatabaseExplorer projectId={selectedProject.id} />
-              ) : (
-                <div className="foundry-database-empty foundry-database-empty-inset">
-                  Database browsing is unavailable until a database credential is checked.
-                </div>
-              )}
+              {(() => {
+                const databaseAvailable = Boolean(
+                  capabilities.database || capabilities.relationalDatabase || capabilities.sql,
+                );
+                const authAvailable = Boolean(capabilities.authentication || capabilities.auth);
+                const storageAvailable = Boolean(capabilities.storage);
+                const surfaceAvailability = {
+                  database: databaseAvailable,
+                  authentication: authAvailable,
+                  storage: storageAvailable,
+                };
+                const effectiveSurface: "database" | "authentication" | "storage" =
+                  surfaceAvailability[activeProjectSurface]
+                    ? activeProjectSurface
+                    : databaseAvailable
+                      ? "database"
+                      : authAvailable
+                        ? "authentication"
+                        : storageAvailable
+                          ? "storage"
+                          : activeProjectSurface;
+
+                return (
+                  <>
+                    <div
+                      className="foundry-project-surface-tabs"
+                      role="tablist"
+                      aria-label="Project surfaces"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={effectiveSurface === "database"}
+                        disabled={!databaseAvailable}
+                        className={effectiveSurface === "database" ? "is-active" : ""}
+                        onClick={() => {
+                          setActiveProjectSurface("database");
+                          setActiveNav("database");
+                        }}
+                      >
+                        Database Explorer
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={effectiveSurface === "authentication"}
+                        disabled={!authAvailable}
+                        className={effectiveSurface === "authentication" ? "is-active" : ""}
+                        onClick={() => {
+                          setActiveProjectSurface("authentication");
+                          setActiveNav("authentication");
+                        }}
+                      >
+                        Authentication
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={effectiveSurface === "storage"}
+                        disabled={!storageAvailable}
+                        className={effectiveSurface === "storage" ? "is-active" : ""}
+                        onClick={() => {
+                          setActiveProjectSurface("storage");
+                          setActiveNav("storage");
+                        }}
+                      >
+                        Storage
+                      </button>
+                    </div>
+                    {effectiveSurface === "authentication" ? (
+                      authAvailable ? (
+                        <AuthManager
+                          projectId={selectedProject.id}
+                          projectName={selectedProject.name}
+                          foundryUserEmail={user.email}
+                        />
+                      ) : (
+                        <div className="foundry-database-empty foundry-database-empty-inset">
+                          Authentication management is unavailable until provider auth access is
+                          checked.
+                        </div>
+                      )
+                    ) : effectiveSurface === "storage" ? (
+                      storageAvailable ? (
+                        <StorageManager
+                          projectId={selectedProject.id}
+                          projectName={selectedProject.name}
+                        />
+                      ) : (
+                        <div className="foundry-database-empty foundry-database-empty-inset">
+                          Storage management is unavailable until provider storage access is
+                          checked.
+                        </div>
+                      )
+                    ) : databaseAvailable ? (
+                      <DatabaseExplorer projectId={selectedProject.id} />
+                    ) : (
+                      <div className="foundry-database-empty foundry-database-empty-inset">
+                        Database browsing is unavailable until a database credential is checked.
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </section>
           ) : null}
 
@@ -919,6 +934,9 @@ export function DashboardShell({
                       } else if (card.capability === "authentication") {
                         setActiveProjectSurface("authentication");
                         setActiveNav("authentication");
+                      } else if (card.capability === "storage") {
+                        setActiveProjectSurface("storage");
+                        setActiveNav("storage");
                       }
                     }}
                   >

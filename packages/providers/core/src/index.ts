@@ -412,13 +412,227 @@ export interface NormalizedRow {
   readonly updatedAt?: string;
 }
 
+/** Normalized representation of a provider storage object or virtual folder prefix. */
 export interface NormalizedFile {
   readonly id: string;
   readonly name: string;
   readonly bucket: string;
+  readonly path?: string;
+  readonly bucketId?: string;
+  readonly isFolder?: boolean;
+  readonly visibility?: "public" | "private";
   readonly sizeBytes?: number;
   readonly contentType?: string;
+  readonly cacheControl?: string;
+  readonly etag?: string;
+  readonly createdAt?: string;
   readonly updatedAt?: string;
+  readonly lastAccessedAt?: string;
+  readonly metadata?: Readonly<Record<string, unknown>>;
+}
+
+/** Normalized storage bucket metadata across providers. */
+export interface NormalizedStorageBucket {
+  readonly id: string;
+  readonly name: string;
+  readonly public: boolean;
+  readonly visibility: "public" | "private";
+  readonly fileSizeLimitBytes?: number;
+  readonly allowedMimeTypes?: readonly string[];
+  readonly owner?: string;
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
+  readonly objectCount?: number;
+  readonly totalBytes?: number;
+}
+
+/** Explicit provider storage capability matrix used for graceful UI and API degradation. */
+export interface StorageCapabilities {
+  readonly listBuckets: boolean;
+  readonly createBucket: boolean;
+  readonly updateBucket: boolean;
+  readonly deleteBucket: boolean;
+  readonly listObjects: boolean;
+  readonly uploadObject: boolean;
+  readonly downloadObject: boolean;
+  readonly previewObject: boolean;
+  readonly signedUrls: boolean;
+  readonly moveObject: boolean;
+  readonly copyObject: boolean;
+  readonly deleteObject: boolean;
+  readonly analytics: boolean;
+  readonly exposureInspection: boolean;
+  readonly databaseMetrics: boolean;
+}
+
+/** Query parameters for listing objects and virtual folder prefixes within a bucket. */
+export interface StorageListQuery {
+  readonly bucket: string;
+  readonly prefix?: string;
+  readonly search?: string;
+  readonly limit?: number;
+  readonly offset?: number;
+  readonly sortBy?: "name" | "updated_at" | "created_at" | "last_accessed_at" | "size";
+  readonly sortOrder?: "asc" | "desc";
+}
+
+/** Paginated object and folder listing result for a bucket prefix. */
+export interface StorageListResult {
+  readonly bucket: string;
+  readonly prefix: string;
+  readonly items: readonly NormalizedFile[];
+  readonly limit: number;
+  readonly offset: number;
+  readonly total?: number;
+  readonly hasMore: boolean;
+}
+
+/** Parameters for creating a normalized storage bucket. */
+export interface CreateBucketInput {
+  readonly id: string;
+  readonly name?: string;
+  readonly public?: boolean;
+  readonly fileSizeLimitBytes?: number | null;
+  readonly allowedMimeTypes?: readonly string[] | null;
+}
+
+/** Parameters for updating mutable bucket settings. */
+export interface UpdateBucketInput {
+  readonly public?: boolean;
+  readonly fileSizeLimitBytes?: number | null;
+  readonly allowedMimeTypes?: readonly string[] | null;
+}
+
+/** Parameters for uploading an object via the backend server boundary. */
+export interface StorageUploadInput {
+  readonly bucket: string;
+  readonly path: string;
+  readonly bytes: Uint8Array;
+  readonly contentType?: string;
+  readonly cacheControl?: string;
+  readonly upsert?: boolean;
+}
+
+/** Parameters for moving/renaming or copying a storage object. */
+export interface StorageMoveCopyInput {
+  readonly sourceBucket: string;
+  readonly sourcePath: string;
+  readonly destinationBucket?: string;
+  readonly destinationPath: string;
+}
+
+/** Short-lived private signed URL issued on demand for controlled object access. */
+export interface StorageSignedUrlResult {
+  readonly bucket: string;
+  readonly path: string;
+  readonly visibility: "public" | "private";
+  readonly signedUrl: string;
+  readonly expiresInSeconds: number;
+  readonly expiresAt: string;
+}
+
+/** Server-downloaded storage object payload used for streaming downloads or bounded previews. */
+export interface StorageObjectDownloadResult {
+  readonly bucket: string;
+  readonly path: string;
+  readonly contentType: string;
+  readonly sizeBytes: number;
+  readonly etag?: string;
+  readonly cacheControl?: string;
+  readonly bytes: Uint8Array;
+}
+
+/** Bounded preview payload for an object stored in a connected bucket. */
+export interface StorageObjectPreview {
+  readonly bucket: string;
+  readonly path: string;
+  readonly visibility: "public" | "private";
+  readonly mode: "text" | "json" | "image" | "binary";
+  readonly contentType: string;
+  readonly sizeBytes?: number;
+  readonly etag?: string;
+  readonly cacheControl?: string;
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
+  readonly lastAccessedAt?: string;
+  readonly metadata?: Readonly<Record<string, unknown>>;
+  readonly textContent?: string;
+  readonly dataBase64?: string;
+  readonly truncated?: boolean;
+  readonly reason?: string;
+}
+
+/** Storage bucket exposure or permission policy warning derived from real metadata. */
+export interface StorageExposureWarning {
+  readonly id: string;
+  readonly severity: "critical" | "high" | "medium" | "low";
+  readonly category:
+    "public_bucket" | "missing_rls" | "permissive_policy" | "unrestricted_upload" | "unavailable";
+  readonly bucket?: string;
+  readonly policyName?: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly remediation: string;
+}
+
+/** Security exposure report across storage buckets and storage schema policies. */
+export interface StorageExposureSummary {
+  readonly status: "available" | "partial" | "unavailable" | "unsupported";
+  readonly reason?: string;
+  readonly publicBucketCount: number;
+  readonly privateBucketCount: number;
+  readonly rlsEnabledOnObjects?: boolean;
+  readonly rlsEnabledOnBuckets?: boolean;
+  readonly warnings: readonly StorageExposureWarning[];
+  readonly checkedAt: string;
+}
+
+/** Storage consumption rollup for a single bucket. */
+export interface StorageBucketUsageEntry {
+  readonly bucket: string;
+  readonly public: boolean;
+  readonly objectCount: number;
+  readonly totalBytes: number;
+  readonly largestObjectPath?: string;
+  readonly largestObjectBytes?: number;
+  readonly lastModifiedAt?: string;
+}
+
+/** MIME type distribution entry across observed storage objects. */
+export interface StorageMimeBreakdownEntry {
+  readonly mimeType: string;
+  readonly objectCount: number;
+  readonly totalBytes: number;
+}
+
+/** Candidate unused, zero-byte, stale, or temporary storage object for operator review. */
+export interface StorageOrphanCandidate {
+  readonly bucket: string;
+  readonly path: string;
+  readonly sizeBytes: number;
+  readonly contentType?: string;
+  readonly updatedAt?: string;
+  readonly lastAccessedAt?: string;
+  readonly reason: "zero_byte_object" | "stale_unaccessed" | "temporary_prefix";
+  readonly detail: string;
+}
+
+/** Real storage usage and analytics report derived from database or Storage REST metrics. */
+export interface StorageAnalyticsSummary {
+  readonly status: "available" | "partial" | "unavailable";
+  readonly source: "postgres" | "storage_api" | "mixed";
+  readonly reason?: string;
+  readonly capturedAt: string;
+  readonly totalBytes: number;
+  readonly totalObjects: number;
+  readonly totalBuckets: number;
+  readonly publicBuckets: number;
+  readonly privateBuckets: number;
+  readonly largestBuckets: readonly StorageBucketUsageEntry[];
+  readonly largestFiles: readonly NormalizedFile[];
+  readonly mimeBreakdown: readonly StorageMimeBreakdownEntry[];
+  readonly orphanCandidates: readonly StorageOrphanCandidate[];
+  readonly scanTruncated?: boolean;
 }
 
 export interface NormalizedFunction {
@@ -513,8 +727,54 @@ export interface AuthProvider {
   getAuthAnalytics?(): Promise<AuthAnalyticsSummary>;
 }
 
+/** Provider-neutral object storage contract implemented by storage adapters. */
 export interface StorageProvider {
   listFiles(bucket?: string, cursor?: string): Promise<ProviderPage<NormalizedFile>>;
+  getStorageCapabilities?(): Promise<StorageCapabilities>;
+  listBuckets?(): Promise<readonly NormalizedStorageBucket[]>;
+  createBucket?(input: CreateBucketInput): Promise<NormalizedStorageBucket>;
+  updateBucket?(bucket: string, input: UpdateBucketInput): Promise<NormalizedStorageBucket>;
+  deleteBucket?(
+    bucket: string,
+    options?: { readonly emptyFirst?: boolean },
+  ): Promise<{
+    readonly deleted: boolean;
+    readonly bucket: string;
+    readonly removedObjects?: number;
+  }>;
+  listObjects?(query: StorageListQuery): Promise<StorageListResult>;
+  uploadObject?(input: StorageUploadInput): Promise<NormalizedFile>;
+  downloadObject?(bucket: string, path: string): Promise<StorageObjectDownloadResult>;
+  previewObject?(bucket: string, path: string, maxBytes?: number): Promise<StorageObjectPreview>;
+  createSignedUrl?(
+    bucket: string,
+    path: string,
+    expiresInSeconds?: number,
+  ): Promise<StorageSignedUrlResult>;
+  moveObject?(input: StorageMoveCopyInput): Promise<{
+    readonly moved: boolean;
+    readonly sourceBucket: string;
+    readonly sourcePath: string;
+    readonly destinationBucket: string;
+    readonly destinationPath: string;
+  }>;
+  copyObject?(input: StorageMoveCopyInput): Promise<{
+    readonly copied: boolean;
+    readonly sourceBucket: string;
+    readonly sourcePath: string;
+    readonly destinationBucket: string;
+    readonly destinationPath: string;
+  }>;
+  deleteObjects?(
+    bucket: string,
+    paths: readonly string[],
+  ): Promise<{
+    readonly deletedCount: number;
+    readonly bucket: string;
+    readonly deletedPaths: readonly string[];
+  }>;
+  getStorageAnalytics?(): Promise<StorageAnalyticsSummary>;
+  inspectStorageExposure?(): Promise<StorageExposureSummary>;
 }
 
 export interface FunctionsProvider {
