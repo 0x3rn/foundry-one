@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { capabilityIsAvailable, filterItems, paginateItems, type CapabilityKey } from "@foundry/ui";
 import { SupabaseConnectionWizard } from "@/components/supabase-connection-wizard";
+import { AuthManager } from "@/components/auth-manager";
 import { DatabaseExplorer } from "@/components/database-explorer";
 import {
   buildControlCenterSummary,
@@ -138,6 +139,12 @@ export function DashboardShell({
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [renewalConnectionId, setRenewalConnectionId] = useState<string | undefined>();
   const [selectedProjectId, setSelectedProjectId] = useState(projectId);
+  const [activeNav, setActiveNav] = useState<"overview" | "database" | "authentication">(
+    "overview",
+  );
+  const [activeProjectSurface, setActiveProjectSurface] = useState<"database" | "authentication">(
+    "database",
+  );
 
   const summary = useMemo(() => buildControlCenterSummary(controlCenter), [controlCenter]);
   const selectedProject = useMemo(
@@ -287,7 +294,7 @@ export function DashboardShell({
               {group.items.map((item) => {
                 const isUnsupported =
                   item.capability && !capabilityIsAvailable(capabilities, item.capability);
-                const isActive = item.key === "overview";
+                const isActive = item.key === activeNav;
                 return (
                   <button
                     className={`foundry-nav-item ${isActive ? "is-active" : ""} ${isUnsupported ? "is-disabled" : ""}`}
@@ -296,7 +303,17 @@ export function DashboardShell({
                     aria-current={isActive ? "page" : undefined}
                     aria-disabled={isUnsupported}
                     onClick={() => {
-                      if (!isUnsupported) setIsNavOpen(false);
+                      if (isUnsupported) return;
+                      if (item.key === "overview") {
+                        setActiveNav("overview");
+                      } else if (item.key === "database") {
+                        setActiveNav("database");
+                        setActiveProjectSurface("database");
+                      } else if (item.key === "authentication") {
+                        setActiveNav("authentication");
+                        setActiveProjectSurface("authentication");
+                      }
+                      setIsNavOpen(false);
                     }}
                   >
                     <span className={`foundry-nav-glyph glyph-${item.key}`} aria-hidden="true" />
@@ -779,7 +796,93 @@ export function DashboardShell({
                   </span>
                 ))}
               </div>
-              {capabilities.database || capabilities.relationalDatabase || capabilities.sql ? (
+              <div
+                className="foundry-project-surface-tabs"
+                role="tablist"
+                aria-label="Project surfaces"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={
+                    activeProjectSurface === "database" &&
+                    !(
+                      !(
+                        capabilities.database ||
+                        capabilities.relationalDatabase ||
+                        capabilities.sql
+                      ) && capabilities.authentication
+                    )
+                  }
+                  disabled={
+                    !(capabilities.database || capabilities.relationalDatabase || capabilities.sql)
+                  }
+                  className={
+                    activeProjectSurface === "database" &&
+                    !(
+                      !(
+                        capabilities.database ||
+                        capabilities.relationalDatabase ||
+                        capabilities.sql
+                      ) && capabilities.authentication
+                    )
+                      ? "is-active"
+                      : ""
+                  }
+                  onClick={() => {
+                    setActiveProjectSurface("database");
+                    setActiveNav("database");
+                  }}
+                >
+                  Database Explorer
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={
+                    activeProjectSurface === "authentication" ||
+                    (!(
+                      capabilities.database ||
+                      capabilities.relationalDatabase ||
+                      capabilities.sql
+                    ) &&
+                      Boolean(capabilities.authentication))
+                  }
+                  disabled={!capabilities.authentication}
+                  className={
+                    activeProjectSurface === "authentication" ||
+                    (!(
+                      capabilities.database ||
+                      capabilities.relationalDatabase ||
+                      capabilities.sql
+                    ) &&
+                      Boolean(capabilities.authentication))
+                      ? "is-active"
+                      : ""
+                  }
+                  onClick={() => {
+                    setActiveProjectSurface("authentication");
+                    setActiveNav("authentication");
+                  }}
+                >
+                  Authentication
+                </button>
+              </div>
+              {activeProjectSurface === "authentication" ||
+              (!(capabilities.database || capabilities.relationalDatabase || capabilities.sql) &&
+                capabilities.authentication) ? (
+                capabilities.authentication ? (
+                  <AuthManager
+                    projectId={selectedProject.id}
+                    projectName={selectedProject.name}
+                    foundryUserEmail={user.email}
+                  />
+                ) : (
+                  <div className="foundry-database-empty foundry-database-empty-inset">
+                    Authentication management is unavailable until provider auth access is checked.
+                  </div>
+                )
+              ) : capabilities.database || capabilities.relationalDatabase || capabilities.sql ? (
                 <DatabaseExplorer projectId={selectedProject.id} />
               ) : (
                 <div className="foundry-database-empty foundry-database-empty-inset">
@@ -808,6 +911,16 @@ export function DashboardShell({
                     type="button"
                     key={card.title}
                     disabled={!isAvailable}
+                    onClick={() => {
+                      if (!isAvailable) return;
+                      if (card.capability === "database") {
+                        setActiveProjectSurface("database");
+                        setActiveNav("database");
+                      } else if (card.capability === "authentication") {
+                        setActiveProjectSurface("authentication");
+                        setActiveNav("authentication");
+                      }
+                    }}
                   >
                     <span className="foundry-feature-number">{card.eyebrow}</span>
                     <span className="foundry-feature-glyph" aria-hidden="true" />

@@ -166,13 +166,219 @@ export interface DatabaseColumnAlteration {
   readonly defaultValue?: string | null;
 }
 
+export type AuthUserStatus = "active" | "invited" | "disabled";
+
+export interface AuthUserIdentity {
+  readonly id: string;
+  readonly provider: string;
+  readonly providerUserId?: string;
+  readonly email?: string;
+  readonly createdAt?: string;
+  readonly lastSignInAt?: string;
+  readonly updatedAt?: string;
+}
+
+export interface AuthUserFactor {
+  readonly id: string;
+  readonly factorType: string;
+  readonly status: string;
+  readonly friendlyName?: string;
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
+}
+
+export interface AuthUserSession {
+  readonly id: string;
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
+  readonly refreshedAt?: string;
+  readonly notAfter?: string;
+  readonly userAgent?: string;
+  readonly ip?: string;
+  readonly aal?: string;
+  readonly tag?: string;
+}
+
 export interface NormalizedUser {
   readonly id: string;
   readonly email: string;
   readonly name?: string;
-  readonly status: "active" | "invited" | "disabled";
+  readonly status: AuthUserStatus;
   readonly createdAt?: string;
   readonly updatedAt?: string;
+  readonly phone?: string;
+  readonly emailConfirmedAt?: string;
+  readonly phoneConfirmedAt?: string;
+  readonly emailVerified?: boolean;
+  readonly phoneVerified?: boolean;
+  readonly invitedAt?: string;
+  readonly lastSignInAt?: string;
+  readonly bannedUntil?: string;
+  readonly role?: string;
+  readonly providers?: readonly string[];
+  readonly identitiesCount?: number;
+  readonly mfaEnabled?: boolean;
+  readonly isAnonymous?: boolean;
+}
+
+export interface AuthUserSessionsState {
+  readonly status: "available" | "unavailable" | "unsupported";
+  readonly reason?: string;
+  readonly items: readonly AuthUserSession[];
+}
+
+export interface AuthUserDetail extends NormalizedUser {
+  readonly identities: readonly AuthUserIdentity[];
+  readonly factors: readonly AuthUserFactor[];
+  readonly userMetadata: Readonly<Record<string, unknown>>;
+  readonly appMetadata: Readonly<Record<string, unknown>>;
+  readonly sessions: AuthUserSessionsState;
+  readonly permissionsContext?: {
+    readonly appRole?: string;
+    readonly isSuperAdmin?: boolean;
+    readonly isAnonymous?: boolean;
+    readonly note: string;
+  };
+}
+
+export interface AuthUserQuery {
+  readonly page?: number;
+  readonly perPage?: number;
+  readonly search?: string;
+  readonly provider?: string;
+  readonly verification?: "all" | "verified" | "unverified";
+  readonly status?: "all" | AuthUserStatus;
+}
+
+export interface AuthUserListResult {
+  readonly items: readonly NormalizedUser[];
+  readonly total?: number;
+  readonly page: number;
+  readonly perPage: number;
+  readonly hasNextPage: boolean;
+  readonly nextCursor?: string;
+}
+
+export interface CreateAuthUserInput {
+  readonly email: string;
+  readonly password?: string;
+  readonly name?: string;
+  readonly phone?: string;
+  readonly emailConfirm?: boolean;
+  readonly phoneConfirm?: boolean;
+  readonly role?: string;
+  readonly userMetadata?: Readonly<Record<string, unknown>>;
+  readonly appMetadata?: Readonly<Record<string, unknown>>;
+}
+
+export interface UpdateAuthUserInput {
+  readonly email?: string;
+  readonly phone?: string;
+  readonly password?: string;
+  readonly name?: string;
+  readonly emailConfirm?: boolean;
+  readonly phoneConfirm?: boolean;
+  readonly banDuration?: string;
+  readonly role?: string;
+  readonly userMetadata?: Readonly<Record<string, unknown>>;
+  readonly appMetadata?: Readonly<Record<string, unknown>>;
+}
+
+export interface AuthRecoveryActionInput {
+  readonly userId: string;
+  readonly email?: string;
+  readonly type: "recovery" | "invite" | "magiclink" | "verification";
+  readonly redirectTo?: string;
+}
+
+export interface AuthRecoveryActionResult {
+  readonly status: "sent" | "generated" | "unsupported";
+  readonly type: AuthRecoveryActionInput["type"];
+  readonly delivery: "server_dispatch" | "link_generated";
+  readonly message: string;
+  readonly email?: string;
+}
+
+export interface AuthCapabilities {
+  readonly users: boolean;
+  readonly createUser: boolean;
+  readonly updateUser: boolean;
+  readonly deleteUser: boolean;
+  readonly banUser: boolean;
+  readonly verifyUser: boolean;
+  readonly passwordReset: boolean;
+  readonly metadataEdit: boolean;
+  readonly sessionList: boolean;
+  readonly sessionRevoke: boolean;
+  readonly providerConfig: boolean;
+  readonly analytics: boolean;
+}
+
+export interface AuthProviderConfigEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly category: "email" | "phone" | "oauth" | "sso" | "anonymous" | "other";
+  readonly enabled: boolean;
+  readonly misconfigured?: boolean;
+  readonly issues: readonly string[];
+  readonly details?: string;
+}
+
+export interface AuthHealthIssue {
+  readonly severity: "critical" | "warning" | "info";
+  readonly code: string;
+  readonly title: string;
+  readonly detail: string;
+}
+
+export interface AuthConfigSummary {
+  readonly provider: ProviderName;
+  readonly status: "available" | "unavailable" | "unsupported";
+  readonly reason?: string;
+  readonly siteUrl?: string;
+  readonly externalEmailEnabled?: boolean;
+  readonly mailerAutoconfirm?: boolean;
+  readonly disableSignup?: boolean;
+  readonly jwtExpirySeconds?: number;
+  readonly providers: readonly AuthProviderConfigEntry[];
+  readonly healthIssues: readonly AuthHealthIssue[];
+}
+
+export interface AuthAnalyticsSeriesPoint {
+  readonly date: string;
+  readonly signups: number;
+  readonly signIns: number;
+}
+
+export interface AuthProviderDistributionEntry {
+  readonly provider: string;
+  readonly users: number;
+  readonly percentage: number;
+}
+
+export interface AuthAnalyticsSummary {
+  readonly provider: ProviderName;
+  readonly status: "available" | "partial" | "unavailable";
+  readonly source: "database_and_admin" | "admin_api" | "database" | "snapshots";
+  readonly reason?: string;
+  readonly capturedAt: string;
+  readonly totalUsers: number | null;
+  readonly activeUsers: number | null;
+  readonly invitedUsers: number | null;
+  readonly disabledUsers: number | null;
+  readonly verifiedUsers: number | null;
+  readonly unverifiedUsers: number | null;
+  readonly mfaUsers?: number | null;
+  readonly activeSessions?: number | null;
+  readonly signups24h: number | null;
+  readonly signups7d: number | null;
+  readonly signups30d: number | null;
+  readonly activeSignIns24h: number | null;
+  readonly activeSignIns7d: number | null;
+  readonly activeSignIns30d: number | null;
+  readonly providerDistribution: readonly AuthProviderDistributionEntry[];
+  readonly dailyActivity: readonly AuthAnalyticsSeriesPoint[];
+  readonly notes: readonly string[];
 }
 
 export interface NormalizedTable {
@@ -288,6 +494,23 @@ export interface DatabaseProvider {
 
 export interface AuthProvider {
   listUsers(cursor?: string): Promise<ProviderPage<NormalizedUser>>;
+  getAuthCapabilities?(): Promise<AuthCapabilities>;
+  queryUsers?(query?: AuthUserQuery): Promise<AuthUserListResult>;
+  getUser?(userId: string): Promise<AuthUserDetail>;
+  createUser?(input: CreateAuthUserInput): Promise<AuthUserDetail>;
+  updateUser?(userId: string, input: UpdateAuthUserInput): Promise<AuthUserDetail>;
+  deleteUser?(userId: string): Promise<{ readonly deleted: true; readonly userId: string }>;
+  sendRecovery?(input: AuthRecoveryActionInput): Promise<AuthRecoveryActionResult>;
+  revokeUserSessions?(
+    userId: string,
+    sessionId?: string,
+  ): Promise<{
+    readonly revokedCount: number;
+    readonly userId: string;
+    readonly sessionId?: string;
+  }>;
+  getAuthConfig?(): Promise<AuthConfigSummary>;
+  getAuthAnalytics?(): Promise<AuthAnalyticsSummary>;
 }
 
 export interface StorageProvider {

@@ -34,6 +34,7 @@
     "test:provider-store": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-provider-connection-store.ts",
     "test:authorization-boundary": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-authorization-boundary.ts",
     "test:supabase-provider": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-supabase-provider.ts",
+    "test:auth-management": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-auth-management.ts",
     "test:control-center": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-control-center.ts",
     "test:database-transfer": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-database-transfer.ts",
     "test:database-row-editor": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-database-row-editor.ts",

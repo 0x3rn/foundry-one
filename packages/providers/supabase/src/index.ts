@@ -35,7 +35,6 @@ import type {
   NormalizedColumn,
   NormalizedTable,
   NormalizedRow,
-  NormalizedUser,
   ProviderConnectionResult,
   ProviderPage,
   ProviderRecord,
@@ -51,6 +50,7 @@ import {
   extractIndexColumnsFromDefinition,
 } from "@foundry/providers-core";
 import type { ProviderCapabilities } from "@foundry/types";
+import { SupabaseAuthService } from "./auth";
 
 const SUPABASE_MANAGEMENT_API = "https://api.supabase.com";
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -70,7 +70,11 @@ export interface SupabaseHttpResponse {
 export interface SupabaseHttpClient {
   request(
     url: string,
-    init: { readonly method: "GET" | "POST"; readonly headers: Readonly<Record<string, string>> },
+    init: {
+      readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+      readonly headers: Readonly<Record<string, string>>;
+      readonly body?: string;
+    },
   ): Promise<SupabaseHttpResponse>;
 }
 
@@ -141,6 +145,7 @@ function defaultHttpClient(timeoutMs = DEFAULT_TIMEOUT_MS): SupabaseHttpClient {
         const response = await globalThis.fetch(url, {
           method: init.method,
           headers: init.headers,
+          ...(init.body !== undefined ? { body: init.body } : {}),
           signal: controller.signal,
         });
         return {
@@ -1994,9 +1999,12 @@ export class SupabaseProvider implements BackendProvider {
       ? defaultDatabaseClient(credentials.databaseUrl)
       : undefined,
   ) {
-    const auth: AuthProvider = {
-      listUsers: (cursor) => this.listUsers(cursor),
-    };
+    const auth: AuthProvider = new SupabaseAuthService({
+      credentials: this.credentials,
+      client: this.client,
+      databaseClient: this.databaseClient,
+      projectReference: projectReference(this.credentials.projectUrl),
+    });
     const storage: StorageProvider = {
       listFiles: (bucket, cursor) => this.listFiles(bucket, cursor),
     };
@@ -2130,40 +2138,6 @@ export class SupabaseProvider implements BackendProvider {
     return this.capabilities;
   }
 
-  private async listUsers(cursor?: string): Promise<ProviderPage<NormalizedUser>> {
-    const url = new URL(`${this.credentials.projectUrl}/auth/v1/admin/users`);
-    url.searchParams.set("page", cursor ?? "1");
-    const response = await this.client.request(url.toString(), {
-      method: "GET",
-      headers: projectHeaders(this.credentials),
-    });
-    if (response.status < 200 || response.status >= 300) {
-      throw normalizeHttpError(response.status, "supabase", "list Supabase auth users");
-    }
-
-    const body = (await response.json()) as Record<string, unknown>;
-    const users = asRecords(body.users ?? body);
-    return {
-      items: users.map((user) => {
-        const metadata =
-          user.user_metadata && typeof user.user_metadata === "object"
-            ? (user.user_metadata as Record<string, unknown>)
-            : undefined;
-        const name = asString(metadata?.name);
-        const createdAt = asString(user.created_at);
-        const updatedAt = asString(user.updated_at);
-        return {
-          id: asString(user.id) ?? "unknown",
-          email: asString(user.email) ?? "unknown",
-          ...(name ? { name } : {}),
-          status: user.banned_until ? "disabled" : "active",
-          ...(createdAt ? { createdAt } : {}),
-          ...(updatedAt ? { updatedAt } : {}),
-        };
-      }),
-    };
-  }
-
   private async listFiles(
     bucket?: string,
     _cursor?: string,
@@ -2222,6 +2196,7 @@ export class SupabaseProviderFactory implements BackendProviderFactory {
 export function createSupabaseProvider(
   credentials: Readonly<Record<string, string>>,
   client?: SupabaseHttpClient,
+  databaseClient?: SupabaseDatabaseClient,
 ): SupabaseProvider {
-  return new SupabaseProvider(parseSupabaseCredentials(credentials), client);
+  return new SupabaseProvider(parseSupabaseCredentials(credentials), client, databaseClient);
 }

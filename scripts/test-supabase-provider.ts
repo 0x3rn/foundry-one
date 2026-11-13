@@ -836,3 +836,313 @@ test("Supabase database adapter captures normalized schema snapshots and operati
   assert.equal(operations.backup.pitrEnabled, true);
   assert.equal(operations.backup.backupCount, 1);
 });
+
+test("Supabase auth service handles search/filter, CRUD, recovery, provider config, and secret scrubbing", async () => {
+  const requests: Array<{ url: string; method: string; body?: string }> = [];
+  const uid1 = "11111111-1111-4111-8111-111111111111";
+  const uid2 = "22222222-2222-4222-8222-222222222222";
+  const uid3 = "33333333-3333-4333-8333-333333333333";
+
+  const nowIso = new Date().toISOString();
+  const sampleUsers = [
+    {
+      id: uid1,
+      email: "alice@example.com",
+      phone: "+15550001111",
+      email_confirmed_at: nowIso,
+      last_sign_in_at: nowIso,
+      created_at: nowIso,
+      role: "authenticated",
+      user_metadata: { name: "Alice Founder" },
+      app_metadata: { provider: "google", providers: ["google", "email"] },
+      identities: [
+        {
+          identity_id: "id-alice-google",
+          id: "g-1",
+          provider: "google",
+          identity_data: { email: "alice@example.com" },
+        },
+      ],
+      factors: [
+        { id: "mfa-1", factor_type: "totp", status: "verified", friendly_name: "1Password" },
+      ],
+    },
+    {
+      id: uid2,
+      email: "banned@example.com",
+      created_at: "2026-09-01T00:00:00.000Z",
+      banned_until: "2099-01-01T00:00:00.000Z",
+      app_metadata: { provider: "email", providers: ["email"] },
+      identities: [],
+    },
+    {
+      id: uid3,
+      email: "invited@example.com",
+      invited_at: nowIso,
+      created_at: nowIso,
+      app_metadata: { provider: "github", providers: ["github"] },
+      identities: [{ id: "gh-1", provider: "github" }],
+    },
+  ];
+
+  const httpClient: SupabaseHttpClient = {
+    async request(url, init) {
+      requests.push({ url, method: init.method, ...(init.body ? { body: init.body } : {}) });
+      if (url === "https://foundry.supabase.co/auth/v1/health") {
+        return { status: 200, json: async () => ({}) };
+      }
+      if (url === "https://foundry.supabase.co/storage/v1/bucket") {
+        return { status: 200, json: async () => [] };
+      }
+      if (url === "https://api.supabase.com/v1/projects/foundry") {
+        return { status: 200, json: async () => ({ name: "Foundry", region: "us-east-1" }) };
+      }
+      if (url === "https://api.supabase.com/v1/projects/foundry/config/auth") {
+        return {
+          status: 200,
+          json: async () => ({
+            site_url: "http://localhost:3000",
+            external_email_enabled: true,
+            external_phone_enabled: false,
+            external_anonymous_users_enabled: false,
+            external_google_enabled: true,
+            external_google_client_id: "google-client-id",
+            external_github_enabled: true,
+            external_github_client_id: "",
+            mailer_autoconfirm: true,
+            disable_signup: false,
+            password_min_length: 6,
+            jwt_exp: 3600,
+          }),
+        };
+      }
+      if (url.startsWith("https://foundry.supabase.co/auth/v1/admin/users?page=1&per_page=")) {
+        return { status: 200, json: async () => ({ users: sampleUsers, total: 3 }) };
+      }
+      if (
+        url === `https://foundry.supabase.co/auth/v1/admin/users/${uid1}` &&
+        init.method === "GET"
+      ) {
+        return { status: 200, json: async () => sampleUsers[0] };
+      }
+      if (url === "https://foundry.supabase.co/auth/v1/admin/users" && init.method === "POST") {
+        const parsed = JSON.parse(init.body ?? "{}") as Record<string, unknown>;
+        if (parsed.email === "leak@example.com") {
+          return {
+            status: 400,
+            json: async () => ({ msg: `rejected service-role-secret for leak` }),
+          };
+        }
+        return {
+          status: 201,
+          json: async () => ({
+            id: "44444444-4444-4444-8444-444444444444",
+            email: parsed.email,
+            email_confirmed_at: parsed.email_confirm ? nowIso : undefined,
+            user_metadata: parsed.user_metadata ?? {},
+            app_metadata: parsed.app_metadata ?? { provider: "email", providers: ["email"] },
+            created_at: nowIso,
+          }),
+        };
+      }
+      if (
+        url === `https://foundry.supabase.co/auth/v1/admin/users/${uid2}` &&
+        init.method === "PUT"
+      ) {
+        const parsed = JSON.parse(init.body ?? "{}") as Record<string, unknown>;
+        return {
+          status: 200,
+          json: async () => ({
+            ...sampleUsers[1],
+            ...(parsed.ban_duration === "none" ? { banned_until: null } : {}),
+            ...(parsed.email ? { email: parsed.email } : {}),
+          }),
+        };
+      }
+      if (
+        url === `https://foundry.supabase.co/auth/v1/admin/users/${uid2}` &&
+        init.method === "DELETE"
+      ) {
+        return { status: 200, json: async () => ({}) };
+      }
+      if (url === "https://foundry.supabase.co/auth/v1/recover" && init.method === "POST") {
+        return { status: 200, json: async () => ({}) };
+      }
+      return { status: 404, json: async () => ({}) };
+    },
+  };
+
+  const database: SupabaseDatabaseClient = {
+    async query(sql, params) {
+      if (sql.includes("SELECT 1 AS ok")) return [{ ok: 1 }];
+      if (sql.includes("has_table_privilege")) {
+        return [{ can_select: true, can_delete: true, can_read_users: true }];
+      }
+      if (sql.includes("COUNT(*)::int AS active_sessions")) {
+        return [{ active_sessions: 1 }];
+      }
+      if (sql.includes("FROM auth.sessions") && sql.includes("WHERE user_id =")) {
+        assert.equal(params?.[0], uid1);
+        return [
+          {
+            id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            created_at: nowIso,
+            updated_at: nowIso,
+            ip: "127.0.0.1",
+            aal: "aal2",
+          },
+        ];
+      }
+      if (sql.startsWith("DELETE FROM auth.sessions")) {
+        return [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }];
+      }
+      if (sql.includes("FROM auth.users")) {
+        if (sql.includes("total_users")) {
+          return [
+            {
+              total_users: 3,
+              disabled_users: 1,
+              invited_users: 1,
+              verified_users: 1,
+              signups_24h: 2,
+              signups_7d: 2,
+              signups_30d: 3,
+              signins_24h: 1,
+              signins_7d: 1,
+              signins_30d: 1,
+            },
+          ];
+        }
+        if (sql.includes("WITH days AS")) {
+          return [{ day: nowIso.slice(0, 10), signups: 2, signins: 1 }];
+        }
+      }
+      if (sql.includes("FROM auth.identities")) {
+        return [
+          { provider: "email", users: 2 },
+          { provider: "google", users: 1 },
+        ];
+      }
+      if (sql.includes("FROM auth.mfa_factors")) {
+        return [{ mfa_users: 1 }];
+      }
+      return [];
+    },
+    async end() {},
+  };
+
+  const provider = createSupabaseProvider(
+    { ...credentials, databaseUrl: "postgresql://db.example/foundry" },
+    httpClient,
+    database,
+  );
+  const auth = provider.services.auth;
+  assert.ok(auth);
+
+  const authCaps = await auth.getAuthCapabilities?.();
+  assert.equal(authCaps?.users, true);
+  assert.equal(authCaps?.sessionList, true);
+  assert.equal(authCaps?.sessionRevoke, true);
+  assert.equal(authCaps?.providerConfig, true);
+
+  const filtered = await auth.queryUsers?.({
+    search: "alice",
+    provider: "google",
+    verification: "verified",
+    status: "active",
+  });
+  assert.equal(filtered?.total, 1);
+  assert.equal(filtered?.items[0]?.id, uid1);
+
+  const bannedList = await auth.queryUsers?.({ status: "disabled" });
+  assert.equal(bannedList?.items[0]?.id, uid2);
+
+  const detail = await auth.getUser?.(uid1);
+  assert.equal(detail?.identities[0]?.provider, "google");
+  assert.equal(detail?.factors[0]?.factorType, "totp");
+  assert.equal(detail?.sessions.status, "available");
+  assert.equal(detail?.sessions.items.length, 1);
+
+  const created = await auth.createUser?.({
+    email: "Created@Example.com",
+    password: "password123",
+    name: "Created User",
+    emailConfirm: true,
+    userMetadata: { team: "ops" },
+  });
+  assert.equal(created?.email, "created@example.com");
+
+  await assert.rejects(
+    () => auth.createUser?.({ email: "leak@example.com", password: "password123" }),
+    (err: unknown) =>
+      err instanceof ProviderError &&
+      err.code === "invalid_configuration" &&
+      !err.message.includes("service-role-secret") &&
+      err.message.includes("[redacted]"),
+  );
+
+  const unbanned = await auth.updateUser?.(uid2, { banDuration: "none" });
+  assert.equal(unbanned?.status, "active");
+
+  const recovery = await auth.sendRecovery?.({
+    userId: uid1,
+    email: "alice@example.com",
+    type: "recovery",
+  });
+  assert.equal(recovery?.status, "sent");
+
+  const revoked = await auth.revokeUserSessions?.(uid1);
+  assert.equal(revoked?.revokedCount, 1);
+
+  const deleted = await auth.deleteUser?.(uid2);
+  assert.equal(deleted?.deleted, true);
+
+  const config = await auth.getAuthConfig?.();
+  assert.equal(config?.status, "available");
+  assert.ok(config?.healthIssues.some((issue) => issue.code === "oauth_github_missing_client_id"));
+  assert.ok(config?.healthIssues.some((issue) => issue.code === "mailer_autoconfirm_enabled"));
+  assert.ok(config?.healthIssues.some((issue) => issue.code === "localhost_site_url"));
+
+  const analytics = await auth.getAuthAnalytics?.();
+  assert.equal(analytics?.status, "available");
+  assert.equal(analytics?.totalUsers, 3);
+  assert.equal(analytics?.activeSessions, 1);
+  assert.equal(analytics?.mfaUsers, 1);
+
+  // Without DB or Management API token, unsupported capabilities report honest unavailable states.
+  const minimalProvider = createSupabaseProvider(
+    { projectUrl: credentials.projectUrl, serviceRoleKey: credentials.serviceRoleKey },
+    httpClient,
+  );
+  const minimalAuth = minimalProvider.services.auth;
+  assert.ok(minimalAuth);
+  const minimalDetail = await minimalAuth.getUser?.(uid1);
+  assert.equal(minimalDetail?.sessions.status, "unavailable");
+  const minimalConfig = await minimalAuth.getAuthConfig?.();
+  assert.equal(minimalConfig?.status, "unavailable");
+  const minimalAnalytics = await minimalAuth.getAuthAnalytics?.();
+  assert.equal(minimalAnalytics?.source, "admin_api");
+  assert.equal(minimalAnalytics?.activeSessions, null);
+  await assert.rejects(
+    () => minimalAuth.revokeUserSessions?.(uid1),
+    (err: unknown) => err instanceof ProviderError && err.code === "capability_unsupported",
+  );
+  assert.ok(requests.some((req) => req.method === "DELETE"));
+
+  // Timeouts and transport errors map to scrubbed provider_unavailable errors instead of raw DOMException/network leaks.
+  const failingProvider = createSupabaseProvider(credentials, {
+    async request() {
+      const abortErr = new Error(`aborted ${credentials.serviceRoleKey}`);
+      abortErr.name = "AbortError";
+      throw abortErr;
+    },
+  });
+  await assert.rejects(
+    () => failingProvider.services.auth!.queryUsers?.(),
+    (err: unknown) =>
+      err instanceof ProviderError &&
+      err.code === "provider_unavailable" &&
+      err.retryable === true &&
+      !err.message.includes(credentials.serviceRoleKey),
+  );
+});
