@@ -10,6 +10,9 @@ import type {
   SecurityDomain,
   SecurityFindingSeverity,
   SecurityFindingState,
+  SecurityRuleDocument,
+  SecurityRulePreviewResult,
+  SecurityRuleTarget,
   SecurityScoreSummary,
   StoredSecurityFindingRecord,
 } from "@foundry/providers-core";
@@ -110,7 +113,7 @@ interface SecurityCenterProps {
   readonly projectName: string;
 }
 
-type SecuritySurfaceTab = "findings" | "exposure" | "rls-builder";
+type SecuritySurfaceTab = "findings" | "exposure" | "rls-builder" | "rules-editor";
 
 function canManageSecurity(role: WorkspaceRole | undefined): boolean {
   return role === "owner" || role === "admin";
@@ -174,6 +177,14 @@ export function SecurityCenter({ projectId, projectName }: SecurityCenterProps) 
     readonly mutation: RlsPolicyMutationInput;
   }>();
   const [confirmTableInput, setConfirmTableInput] = useState("");
+  // Firebase rules editor state
+  const [rulesList, setRulesList] = useState<readonly SecurityRuleDocument[]>([]);
+  const [selectedRuleTarget, setSelectedRuleTarget] = useState<SecurityRuleTarget>("firestore");
+  const [rulesSource, setRulesSource] = useState(
+    "rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /users/{userId} {\n      allow read, write: if request.auth != null && request.auth.uid == userId;\n    }\n  }\n}\n",
+  );
+  const [rulesPreview, setRulesPreview] = useState<SecurityRulePreviewResult>();
+  const [pendingRulesToken, setPendingRulesToken] = useState<string>();
 
   useEffect(() => {
     let active = true;
@@ -401,6 +412,105 @@ export function SecurityCenter({ projectId, projectName }: SecurityCenterProps) 
     }
   }
 
+  async function loadFirebaseRules() {
+    setIsBusy(true);
+    setActionError(undefined);
+    try {
+      const response = await fetchSecurityApi<{ readonly rules: readonly SecurityRuleDocument[] }>(
+        `/api/projects/${encodeURIComponent(projectId)}/security?resource=rules`,
+      );
+      setRulesList(response.data.rules);
+      const match =
+        response.data.rules.find((rule) => rule.target === selectedRuleTarget) ??
+        response.data.rules[0];
+      if (match) {
+        setSelectedRuleTarget(match.target);
+        setRulesSource(match.source);
+      }
+      setActionNotice(`Loaded ${response.data.rules.length} active Firebase security ruleset(s).`);
+    } catch (err) {
+      setActionError(
+        err instanceof SecurityApiError ? err.message : "Failed to load Firebase security rules.",
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  async function handlePreviewRules(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsBusy(true);
+    setActionError(undefined);
+    setActionNotice(undefined);
+    try {
+      const response = await fetchSecurityApi<{
+        readonly preview: SecurityRulePreviewResult;
+        readonly challenge?: { readonly token: string };
+      }>(`/api/projects/${encodeURIComponent(projectId)}/security`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          operation: canManageSecurity(overview?.project.actorRole)
+            ? "prepare-rules-deploy"
+            : "preview-rules-deploy",
+          target: selectedRuleTarget,
+          source: rulesSource,
+        }),
+      });
+      setRulesPreview(response.data.preview);
+      setPendingRulesToken(response.data.challenge?.token);
+    } catch (err) {
+      setActionError(
+        err instanceof SecurityApiError ? err.message : "Failed to validate rules preview.",
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  async function handleDeployRules() {
+    if (!pendingRulesToken) return;
+    setIsBusy(true);
+    setActionError(undefined);
+    try {
+      const response = await fetchSecurityApi<{
+        readonly findings: readonly StoredSecurityFindingRecord[];
+        readonly score: SecurityScoreSummary;
+        readonly history: readonly SecurityScoreHistoryPoint[];
+      }>(`/api/projects/${encodeURIComponent(projectId)}/security`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          operation: "deploy-rules",
+          target: selectedRuleTarget,
+          source: rulesSource,
+          confirmationToken: pendingRulesToken,
+        }),
+      });
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              findings: response.data.findings,
+              score: response.data.score,
+              history: response.data.history,
+            }
+          : prev,
+      );
+      setPendingRulesToken(undefined);
+      setRulesPreview(undefined);
+      setActionNotice(
+        `Deployed ${selectedRuleTarget} security rules and re-scanned. Score: ${response.data.score.overallScore}/100.`,
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof SecurityApiError ? err.message : "Failed to deploy Firebase rules.",
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
   const findings = overview?.findings ?? [];
   const filteredFindings = filterSecurityFindings(findings, {
     state: stateFilter,
@@ -515,24 +625,38 @@ export function SecurityCenter({ projectId, projectName }: SecurityCenterProps) 
         >
           Findings ({findings.length})
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "exposure"}
-          className={activeTab === "exposure" ? "is-active" : ""}
-          onClick={() => setActiveTab("exposure")}
-        >
-          Exposure &amp; RLS Matrix ({overview.exposureMatrix.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "rls-builder"}
-          className={activeTab === "rls-builder" ? "is-active" : ""}
-          onClick={() => setActiveTab("rls-builder")}
-        >
-          RLS Policy Builder
-        </button>
+        {overview.capabilities.rulesManage || overview.project.provider === "firebase" ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "rules-editor"}
+            className={activeTab === "rules-editor" ? "is-active" : ""}
+            onClick={() => setActiveTab("rules-editor")}
+          >
+            Rules Editor &amp; Deploy
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "exposure"}
+              className={activeTab === "exposure" ? "is-active" : ""}
+              onClick={() => setActiveTab("exposure")}
+            >
+              Exposure &amp; RLS Matrix ({overview.exposureMatrix.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "rls-builder"}
+              className={activeTab === "rls-builder" ? "is-active" : ""}
+              onClick={() => setActiveTab("rls-builder")}
+            >
+              RLS Policy Builder
+            </button>
+          </>
+        )}
       </div>
 
       {activeTab === "findings" ? (
@@ -769,6 +893,86 @@ export function SecurityCenter({ projectId, projectName }: SecurityCenterProps) 
               </table>
             </div>
           )}
+        </div>
+      ) : null}
+
+      {activeTab === "rules-editor" ? (
+        <div className="foundry-security-builder-panel">
+          <div className="foundry-heading-actions">
+            <button
+              type="button"
+              className="foundry-button foundry-button-secondary"
+              disabled={isBusy}
+              onClick={() => void loadFirebaseRules()}
+            >
+              Load active rulesets
+            </button>
+          </div>
+          <form className="foundry-security-builder-form" onSubmit={handlePreviewRules}>
+            <label>
+              Rules target
+              <select
+                value={selectedRuleTarget}
+                onChange={(event) => {
+                  const nextTarget = event.target.value as SecurityRuleTarget;
+                  setSelectedRuleTarget(nextTarget);
+                  const found = rulesList.find((item) => item.target === nextTarget);
+                  if (found) setRulesSource(found.source);
+                  setRulesPreview(undefined);
+                  setPendingRulesToken(undefined);
+                }}
+              >
+                <option value="firestore">Cloud Firestore Rules</option>
+                <option value="realtime_database">Realtime Database Rules (JSON)</option>
+                <option value="storage">Cloud Storage Rules</option>
+              </select>
+            </label>
+            <label>
+              Rules source
+              <textarea
+                rows={12}
+                value={rulesSource}
+                onChange={(event) => {
+                  setRulesSource(event.target.value);
+                  setPendingRulesToken(undefined);
+                }}
+                spellCheck={false}
+                required
+              />
+            </label>
+            <button
+              type="submit"
+              className="foundry-button foundry-button-primary"
+              disabled={isBusy}
+            >
+              Validate &amp; preview findings
+            </button>
+          </form>
+          {rulesPreview ? (
+            <div className="foundry-security-builder-panel">
+              <p>
+                <strong>{rulesPreview.diffSummary}</strong>
+              </p>
+              {rulesPreview.issues.map((issue, idx) => (
+                <p
+                  key={`${issue.message}-${idx}`}
+                  className={issue.severity === "error" ? "foundry-form-error" : ""}
+                >
+                  [{issue.severity}] {issue.message}
+                </p>
+              ))}
+              {rulesPreview.valid && pendingRulesToken && canMutate ? (
+                <button
+                  type="button"
+                  className="foundry-button foundry-button-primary"
+                  disabled={isBusy}
+                  onClick={() => void handleDeployRules()}
+                >
+                  Confirm &amp; deploy {rulesPreview.target} rules
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

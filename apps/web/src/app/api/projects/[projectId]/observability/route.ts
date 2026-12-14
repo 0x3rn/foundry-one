@@ -17,7 +17,9 @@ import {
   type ObservabilityCapabilities,
   type PerformanceSummary,
 } from "@foundry/providers-core";
-import { createSupabaseProvider, SupabaseCredentialError } from "@foundry/providers-supabase";
+import { FirebaseCredentialError } from "@foundry/providers-firebase";
+import { SupabaseCredentialError } from "@foundry/providers-supabase";
+import { createProviderFromConnection } from "@/lib/provider-factory";
 import {
   AuthorizationError,
   executeAuthorizedProjectAction,
@@ -161,7 +163,8 @@ function handleObservabilityError(error: unknown, forbiddenMessage: string): Res
   }
   if (
     error instanceof ObservabilityRequestValidationError ||
-    error instanceof SupabaseCredentialError
+    error instanceof SupabaseCredentialError ||
+    error instanceof FirebaseCredentialError
   ) {
     return errorResponse(error.code, error.message, 400);
   }
@@ -232,7 +235,6 @@ export async function GET(
           },
         },
         providerConnections: {
-          where: { provider: "supabase" },
           orderBy: { createdAt: "asc" },
           take: 1,
           select: { id: true, provider: true },
@@ -303,15 +305,18 @@ export async function GET(
         execute: async () => {
           const vault = new CredentialVault(createKeyringFromEnvironment());
           const credentials = vault.decrypt(storedConnection.credential);
-          const provider = createSupabaseProvider(credentials);
+          const provider = await createProviderFromConnection({
+            provider: storedConnection.provider,
+            credentials,
+          });
           lifecycle = new ProviderLifecycle(provider);
           const state = await lifecycle.connect();
-          if (state.state === "disconnected") {
+          if (state.state === "disconnected" || state.state === "credentials_expired") {
             throw new ProviderError(
               "provider_unavailable",
-              "The connected Supabase project is currently unavailable.",
+              `The connected ${storedConnection.provider} project is currently unavailable.`,
               {
-                provider: "supabase",
+                provider: storedConnection.provider,
                 operation: `observability.${parsed.resource}`,
                 retryable: true,
               },
@@ -327,7 +332,7 @@ export async function GET(
               throw new ProviderError(
                 "capability_unsupported",
                 "Function detail inspection is unavailable for this connection.",
-                { provider: "supabase", operation: "inspect Edge Function" },
+                { provider: storedConnection.provider, operation: "inspect Function detail" },
               );
             }
             const detail = await provider.services.functions.getFunctionDetail(parsed.functionId);

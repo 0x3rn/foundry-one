@@ -4,17 +4,21 @@ import type {
   SecurityDomain,
   SecurityFindingSeverity,
   SecurityFindingState,
+  SecurityRuleTarget,
   StoredSecurityFindingRecord,
 } from "@foundry/providers-core";
 
-export type SecurityGetResource = "overview" | "findings" | "exposure" | "history";
+export type SecurityGetResource = "overview" | "findings" | "exposure" | "history" | "rules";
 
 export type SecurityPostOperation =
   | "run-scan"
   | "update-finding-state"
   | "preview-rls-mutation"
   | "prepare-rls-mutation"
-  | "apply-rls-mutation";
+  | "apply-rls-mutation"
+  | "preview-rules-deploy"
+  | "prepare-rules-deploy"
+  | "deploy-rules";
 
 export interface ParsedSecurityGetRequest {
   readonly resource: SecurityGetResource;
@@ -38,6 +42,17 @@ export type ParsedSecurityPostRequest =
   | {
       readonly operation: "apply-rls-mutation";
       readonly mutation: RlsPolicyMutationInput;
+      readonly confirmationToken: string;
+    }
+  | {
+      readonly operation: "preview-rules-deploy" | "prepare-rules-deploy";
+      readonly target: SecurityRuleTarget;
+      readonly source: string;
+    }
+  | {
+      readonly operation: "deploy-rules";
+      readonly target: SecurityRuleTarget;
+      readonly source: string;
       readonly confirmationToken: string;
     };
 
@@ -245,6 +260,44 @@ export async function parseSecurityPostRequest(
     return {
       operation: "apply-rls-mutation",
       mutation: parseRlsMutation(body.mutation ?? body),
+      confirmationToken,
+    };
+  }
+
+  if (operation === "preview-rules-deploy" || operation === "prepare-rules-deploy") {
+    const target = requiredString(body.target, "target");
+    if (target !== "firestore" && target !== "realtime_database" && target !== "storage") {
+      throw new SecurityRequestValidationError(
+        "target must be firestore, realtime_database, or storage.",
+      );
+    }
+    const source = typeof body.source === "string" ? body.source : "";
+    if (!source.trim()) {
+      throw new SecurityRequestValidationError("source rules content is required.");
+    }
+    return {
+      operation,
+      target,
+      source,
+    };
+  }
+
+  if (operation === "deploy-rules") {
+    const target = requiredString(body.target, "target");
+    if (target !== "firestore" && target !== "realtime_database" && target !== "storage") {
+      throw new SecurityRequestValidationError(
+        "target must be firestore, realtime_database, or storage.",
+      );
+    }
+    const source = typeof body.source === "string" ? body.source : "";
+    if (!source.trim()) {
+      throw new SecurityRequestValidationError("source rules content is required.");
+    }
+    const confirmationToken = requiredString(body.confirmationToken, "confirmationToken");
+    return {
+      operation: "deploy-rules",
+      target,
+      source,
       confirmationToken,
     };
   }

@@ -33,6 +33,10 @@ import type {
   RlsPolicyMutationResult,
   RlsPolicyPreviewResult,
   SecurityCapabilities,
+  SecurityRuleDeployResult,
+  SecurityRuleDocument,
+  SecurityRulePreviewResult,
+  SecurityRuleTarget,
   SecurityScanReport,
 } from "./security";
 
@@ -48,6 +52,11 @@ export {
   type SecurityDomain,
   type SecurityFindingSeverity,
   type SecurityFindingState,
+  type SecurityRuleDeployResult,
+  type SecurityRuleDocument,
+  type SecurityRulePreviewResult,
+  type SecurityRuleTarget,
+  type SecurityRuleValidationIssue,
   type SecurityScanReport,
   type SecurityScoreSummary,
   type SecurityTablePolicySummary,
@@ -870,6 +879,15 @@ export interface SecurityProvider {
   listTablePolicies?(schema?: string): Promise<readonly DatabaseExposureEntry[]>;
   previewRlsMutation?(input: RlsPolicyMutationInput): Promise<RlsPolicyPreviewResult>;
   applyRlsMutation?(input: RlsPolicyMutationInput): Promise<RlsPolicyMutationResult>;
+  listSecurityRules?(): Promise<readonly SecurityRuleDocument[]>;
+  previewRulesDeployment?(input: {
+    readonly target: SecurityRuleTarget;
+    readonly source: string;
+  }): Promise<SecurityRulePreviewResult>;
+  deploySecurityRules?(input: {
+    readonly target: SecurityRuleTarget;
+    readonly source: string;
+  }): Promise<SecurityRuleDeployResult>;
 }
 
 export interface ProviderServices {

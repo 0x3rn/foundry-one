@@ -17,7 +17,10 @@ import {
   type SecurityCapabilities,
   type SecurityProvider,
 } from "@foundry/providers-core";
-import { createSupabaseProvider, SupabaseCredentialError } from "@foundry/providers-supabase";
+import { FirebaseCredentialError } from "@foundry/providers-firebase";
+import { SupabaseCredentialError } from "@foundry/providers-supabase";
+import type { ProviderName } from "@foundry/types";
+import { createProviderFromConnection } from "@/lib/provider-factory";
 import {
   assertPermission,
   AuthorizationError,
@@ -68,6 +71,7 @@ function handleSecurityRouteError(error: unknown, forbiddenMessage: string): Res
   if (
     error instanceof SecurityRequestValidationError ||
     error instanceof SupabaseCredentialError ||
+    error instanceof FirebaseCredentialError ||
     error instanceof RlsSqlValidationError
   ) {
     return errorResponse(error.code, error.message, 400);
@@ -139,7 +143,6 @@ async function resolveProjectSecurityContext(request: Request, projectId: string
         },
       },
       providerConnections: {
-        where: { provider: "supabase" },
         orderBy: { createdAt: "asc" },
         take: 1,
         select: { id: true, provider: true },
@@ -206,6 +209,7 @@ async function resolveProjectSecurityContext(request: Request, projectId: string
 }
 
 async function connectSecurityProvider(
+  providerName: ProviderName,
   encryptedCredential: NonNullable<
     Awaited<ReturnType<PrismaProviderConnectionStore["findById"]>>
   >["credential"],
@@ -213,15 +217,15 @@ async function connectSecurityProvider(
 ): Promise<{ readonly lifecycle: ProviderLifecycle; readonly service: SecurityProvider }> {
   const vault = new CredentialVault(createKeyringFromEnvironment());
   const credentials = vault.decrypt(encryptedCredential);
-  const provider = createSupabaseProvider(credentials);
+  const provider = await createProviderFromConnection({ provider: providerName, credentials });
   const lifecycle = new ProviderLifecycle(provider);
   const connectionState = await lifecycle.connect();
-  if (connectionState.state === "disconnected") {
+  if (connectionState.state === "disconnected" || connectionState.state === "credentials_expired") {
     await lifecycle.close();
     throw new ProviderError(
       "provider_unavailable",
-      "The connected Supabase project is currently unavailable.",
-      { provider: "supabase", operation, retryable: true },
+      `The connected ${providerName} project is currently unavailable.`,
+      { provider: providerName, operation, retryable: true },
     );
   }
 
@@ -231,7 +235,7 @@ async function connectSecurityProvider(
     throw new ProviderError(
       "capability_unsupported",
       "Security scanning is unavailable for this connection.",
-      { provider: "supabase", operation },
+      { provider: providerName, operation },
     );
   }
 
@@ -308,6 +312,7 @@ export async function GET(
           }
 
           const connected = await connectSecurityProvider(
+            storedConnection.provider,
             storedConnection.credential,
             `security.${parsed.resource}.read`,
           );
@@ -317,6 +322,21 @@ export async function GET(
           const capabilities = service.getSecurityCapabilities
             ? await service.getSecurityCapabilities()
             : defaultSecurityCapabilities(service);
+
+          if (parsed.resource === "rules") {
+            const rules = service.listSecurityRules ? await service.listSecurityRules() : [];
+            return {
+              project: {
+                id: project.id,
+                name: project.name,
+                environment: project.environment,
+                provider: storedConnection.provider,
+                actorRole: membership.role,
+              },
+              capabilities,
+              rules,
+            };
+          }
 
           let exposureMatrix: readonly DatabaseExposureEntry[] = [];
           let exposureStatus: "available" | "unavailable" = "unavailable";
@@ -423,17 +443,23 @@ export async function POST(
     const permission: Permission =
       parsed.operation === "run-scan"
         ? "security.read"
-        : parsed.operation === "apply-rls-mutation" &&
-            isDestructiveRlsOperation(parsed.mutation.operation)
-          ? "destructive.execute"
-          : "security.manage";
+        : parsed.operation === "preview-rules-deploy" || parsed.operation === "prepare-rules-deploy"
+          ? "security.read"
+          : parsed.operation === "deploy-rules"
+            ? "security.manage"
+            : parsed.operation === "apply-rls-mutation" &&
+                isDestructiveRlsOperation(parsed.mutation.operation)
+              ? "destructive.execute"
+              : "security.manage";
 
     const challengeAction: SensitiveAction | undefined =
-      parsed.operation === "apply-rls-mutation"
-        ? parsed.mutation.operation === "disable_rls"
-          ? "rls.disable"
-          : "security.policy.change"
-        : undefined;
+      parsed.operation === "deploy-rules"
+        ? "security.policy.change"
+        : parsed.operation === "apply-rls-mutation"
+          ? parsed.mutation.operation === "disable_rls"
+            ? "rls.disable"
+            : "security.policy.change"
+          : undefined;
 
     if (
       parsed.operation === "apply-rls-mutation" &&
@@ -496,6 +522,7 @@ export async function POST(
               }
             }
             const connected = await connectSecurityProvider(
+              storedConnection.provider,
               storedConnection.credential,
               "security.prepare-rls-mutation",
             );
@@ -504,7 +531,7 @@ export async function POST(
               throw new ProviderError(
                 "capability_unsupported",
                 "RLS policy preview is unsupported by this provider.",
-                { provider: "supabase", operation: "preview RLS mutation" },
+                { provider: storedConnection.provider, operation: "preview RLS mutation" },
               );
             }
             const preview = await connected.service.previewRlsMutation(parsed.mutation);
@@ -528,12 +555,106 @@ export async function POST(
             };
           }
 
+          if (parsed.operation === "prepare-rules-deploy") {
+            const connected = await connectSecurityProvider(
+              storedConnection.provider,
+              storedConnection.credential,
+              "security.prepare-rules-deploy",
+            );
+            lifecycle = connected.lifecycle;
+            if (!connected.service.previewRulesDeployment) {
+              throw new ProviderError(
+                "capability_unsupported",
+                "Security rules deployment is unsupported by this provider.",
+                { provider: storedConnection.provider, operation: "prepare rules deployment" },
+              );
+            }
+            const preview = await connected.service.previewRulesDeployment({
+              target: parsed.target,
+              source: parsed.source,
+            });
+            const challenge = await challengeStore.create({
+              workspaceId: project.workspaceId,
+              projectId: project.id,
+              actorUserId: resolved.session.user.id,
+              action: "security.policy.change",
+            });
+            return {
+              preview,
+              challenge: {
+                action: "security.policy.change" as const,
+                token: challenge.token,
+                expiresAt: challenge.expiresAt.toISOString(),
+              },
+            };
+          }
+
           const connected = await connectSecurityProvider(
+            storedConnection.provider,
             storedConnection.credential,
             `security.${parsed.operation}`,
           );
           lifecycle = connected.lifecycle;
           const service = connected.service;
+
+          if (parsed.operation === "preview-rules-deploy") {
+            if (!service.previewRulesDeployment) {
+              throw new ProviderError(
+                "capability_unsupported",
+                "Security rules preview is unsupported by this provider.",
+                { provider: storedConnection.provider, operation: "preview security rules" },
+              );
+            }
+            const preview = await service.previewRulesDeployment({
+              target: parsed.target,
+              source: parsed.source,
+            });
+            return { preview };
+          }
+
+          if (parsed.operation === "deploy-rules") {
+            assertPermission(membership.role, "security.manage");
+            if (!service.deploySecurityRules || !service.runSecurityScan) {
+              throw new ProviderError(
+                "capability_unsupported",
+                "Security rules deployment is unsupported by this provider.",
+                { provider: storedConnection.provider, operation: "deploy security rules" },
+              );
+            }
+            await challengeStore.claim({
+              workspaceId: project.workspaceId,
+              projectId: project.id,
+              actorUserId: resolved.session.user.id,
+              action: "security.policy.change",
+              token: parsed.confirmationToken,
+            });
+            const deployResult = await service.deploySecurityRules({
+              target: parsed.target,
+              source: parsed.source,
+            });
+            const rescan = await service.runSecurityScan();
+            const synced = await findingStore.syncScanFindings(
+              project.id,
+              rescan.findings,
+              rescan.degradedDomains,
+              `${storedConnection.provider}.security`,
+              new Date(rescan.scannedAt),
+            );
+            const history = await findingStore.getScoreHistory(project.id, 24);
+            return {
+              deployment: deployResult,
+              rescan: {
+                status: rescan.status,
+                reason: rescan.reason,
+                scannedAt: rescan.scannedAt,
+                degradedChecks: rescan.degradedChecks,
+              },
+              findings: synced.findings,
+              score: synced.score,
+              delta: synced.delta,
+              history,
+            };
+          }
 
           if (parsed.operation === "preview-rls-mutation") {
             if (!service.previewRlsMutation) {

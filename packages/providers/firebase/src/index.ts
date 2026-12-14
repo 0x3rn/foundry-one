@@ -19,7 +19,13 @@ import {
   type FirebaseHttpResponse,
 } from "./auth-token";
 import { FirebaseFirestoreService } from "./firestore";
+import {
+  FirebaseFunctionsService,
+  FirebaseLogsService,
+  FirebaseMetricsService,
+} from "./observability";
 import { FirebaseRealtimeDatabaseService } from "./realtime-database";
+import { FirebaseSecurityService } from "./security";
 import { FirebaseStorageService } from "./storage";
 
 interface ProbeResult {
@@ -81,6 +87,10 @@ export class FirebaseProvider implements BackendProvider {
       ...(realtimeDatabase.isConfigured() ? { realtimeDatabase } : {}),
       auth: new FirebaseAuthService(serviceContext),
       storage: new FirebaseStorageService(serviceContext),
+      functions: new FirebaseFunctionsService(serviceContext),
+      logs: new FirebaseLogsService(serviceContext),
+      metrics: new FirebaseMetricsService(serviceContext),
+      security: new FirebaseSecurityService(serviceContext),
     };
   }
 
@@ -331,3 +341,15 @@ export {
 } from "./firestore";
 export { FirebaseRealtimeDatabaseService, normalizeRtdbPath } from "./realtime-database";
 export { createGcsV4SignedUrl, FirebaseStorageService, sanitizeStorageObjectPath } from "./storage";
+export {
+  FirebaseFunctionsService,
+  FirebaseLogsService,
+  FirebaseMetricsService,
+} from "./observability";
+export {
+  analyzeFirestoreRules,
+  analyzeRealtimeDatabaseRules,
+  analyzeStorageRules,
+  FirebaseSecurityService,
+  validateSecurityRuleSyntax,
+} from "./security";

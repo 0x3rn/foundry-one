@@ -103,6 +103,40 @@ export interface SecurityCapabilities {
   readonly rlsInspect: boolean;
   readonly rlsMutate: boolean;
   readonly exposureMatrix: boolean;
+  readonly rulesManage?: boolean;
+}
+
+export type SecurityRuleTarget = "firestore" | "realtime_database" | "storage";
+
+export interface SecurityRuleDocument {
+  readonly target: SecurityRuleTarget;
+  readonly source: string;
+  readonly releaseName?: string;
+  readonly rulesetName?: string;
+  readonly updatedAt?: string;
+}
+
+export interface SecurityRuleValidationIssue {
+  readonly severity: "error" | "warning";
+  readonly message: string;
+  readonly line?: number;
+}
+
+export interface SecurityRulePreviewResult {
+  readonly target: SecurityRuleTarget;
+  readonly valid: boolean;
+  readonly issues: readonly SecurityRuleValidationIssue[];
+  readonly findings: readonly NormalizedSecurityFindingInput[];
+  readonly diffSummary: string;
+  readonly requiresConfirmation: boolean;
+}
+
+export interface SecurityRuleDeployResult {
+  readonly applied: boolean;
+  readonly target: SecurityRuleTarget;
+  readonly releaseName?: string;
+  readonly rulesetName?: string;
+  readonly findings: readonly NormalizedSecurityFindingInput[];
 }
 
 export interface SecurityScanReport {
