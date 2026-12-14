@@ -1,11 +1,15 @@
 import { toNextJsHandler } from "better-auth/next-js";
-import { AuthConfigurationError, getAuth } from "@foundry/auth";
+import { AuthConfigurationError } from "@foundry/auth";
+import { createRequestAuth, getFoundryCloudflareContext } from "@/lib/cloudflare-runtime";
 
 function createHandler(method: "GET" | "POST") {
   return async (request: Request) => {
+    const cf = await getFoundryCloudflareContext();
+    const { auth, dispose } = createRequestAuth(cf.env);
+
     try {
-      const handlers = toNextJsHandler(getAuth());
-      return method === "GET" ? handlers.GET(request) : handlers.POST(request);
+      const handlers = toNextJsHandler(auth);
+      return await (method === "GET" ? handlers.GET(request) : handlers.POST(request));
     } catch (error) {
       if (error instanceof AuthConfigurationError) {
         return Response.json(
@@ -20,6 +24,12 @@ function createHandler(method: "GET" | "POST") {
       }
 
       throw error;
+    } finally {
+      if (cf.ctx) {
+        cf.ctx.waitUntil(dispose());
+      } else {
+        await dispose();
+      }
     }
   };
 }

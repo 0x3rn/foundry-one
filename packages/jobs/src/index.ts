@@ -1,18 +1,26 @@
 export {
+  CloudflareKvCache,
   createEnvironmentCache,
   MemoryCacheStore,
   UpstashRedisCache,
   type CachePort,
+  type CloudflareKvNamespaceLike,
+  type CreateEnvironmentCacheOptions,
   type UpstashFetchLike,
 } from "./cache";
 
 export {
   bucketCaptureTimestamp,
   foundryScheduledTasks,
+  processFoundryQueueBatch,
+  resolveCronTasks,
   ScheduledHealthCheckJob,
   ScheduledMetricCollectionJob,
   ScheduledSecurityScanJob,
+  type CloudflareQueueMessageHandle,
+  type CloudflareScheduledJobKind,
   type CollectedMetricPoint,
+  type FoundryQueueMessage,
   type HealthCheckPort,
   type HealthCheckTarget,
   type MetricCollectionJobInput,

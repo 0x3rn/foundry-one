@@ -31,6 +31,7 @@ export {
 export {
   AiDiagnosticSafetyError,
   assertPromptScrubbed,
+  DEFAULT_WORKERS_AI_MODEL,
   runAiDiagnostic,
   scrubDiagnosticValue,
   type AiDiagnosticCitation,
@@ -39,6 +40,7 @@ export {
   type AiDiagnosticProposal,
   type AiDiagnosticResult,
   type AiLlmFetchLike,
+  type WorkersAiBindingLike,
 } from "./ai-diagnostics";
 
 export {
@@ -73,6 +75,8 @@ export {
   type AlertConditionKind,
   type AlertEvaluationProjectContext,
   type AlertRuleInput,
+  type CloudflareSendEmailBindingLike,
+  type CloudflareSendEmailMessage,
   type NotificationDeliveryResult,
   type NotificationFetchLike,
   type RecentNotificationFingerprint,

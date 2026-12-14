@@ -1,13 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { AiDiagnosticSafetyError, runAiDiagnostic } from "@foundry/analytics";
-import { AuthConfigurationError, getAuth, type AuthenticatedPrincipal } from "@foundry/auth";
-import { createDatabaseClient, PrismaAuditLogWriter } from "@foundry/database";
+import { AuthConfigurationError, type AuthenticatedPrincipal } from "@foundry/auth";
+import { PrismaAuditLogWriter, type PrismaClient } from "@foundry/database";
 import {
   AuthorizationError,
   executeAuthorizedWorkspaceAction,
   FixedWindowRateLimiter,
   RateLimitError,
 } from "@foundry/security";
+import {
+  createRequestAuth,
+  createRequestRateLimiter,
+  getFoundryCloudflareContext,
+} from "@/lib/cloudflare-runtime";
 
 const globalAiLimiter = new FixedWindowRateLimiter(30, 60_000);
 
@@ -20,10 +25,14 @@ function requestId(request: Request): string {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  let database: ReturnType<typeof createDatabaseClient> | undefined;
+  let disposeDb: (() => Promise<void>) | undefined;
 
   try {
-    const session = await getAuth().api.getSession({ headers: request.headers });
+    const cf = await getFoundryCloudflareContext();
+    const requestAuth = createRequestAuth(cf.env);
+    const client: PrismaClient = requestAuth.database;
+    disposeDb = requestAuth.dispose;
+    const session = await requestAuth.auth.api.getSession({ headers: request.headers });
     if (!session) return errorResponse("UNAUTHENTICATED", "A valid session is required.", 401);
 
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -32,8 +41,6 @@ export async function POST(request: Request): Promise<Response> {
     const question = typeof body?.question === "string" ? body.question.trim() : "";
     if (!question) return errorResponse("INVALID_INPUT", "question is required.", 400);
 
-    const client = createDatabaseClient();
-    database = client;
     const membership = await client.workspaceMember.findFirst({
       where: {
         userId: session.user.id,
@@ -60,7 +67,7 @@ export async function POST(request: Request): Promise<Response> {
         action: "ai.diagnose.global_health",
         resourceType: "ai_diagnostic",
         requestId: requestId(request),
-        rateLimiter: globalAiLimiter,
+        rateLimiter: createRequestRateLimiter(cf.env, "api", globalAiLimiter),
         rateLimitKey: `${membership.workspaceId}:${session.user.id}`,
         execute: async () => {
           const projects = await client.project.findMany({
@@ -86,20 +93,28 @@ export async function POST(request: Request): Promise<Response> {
             },
           });
 
-          return runAiDiagnostic({
-            mode: "global_health",
-            question,
-            workspaceProjects: projects.map((p) => ({
-              id: p.id,
-              name: p.name,
-              environment: p.environment,
-              provider: p.providerConnections[0]?.provider ?? "unassigned",
-              connectionStatus: p.providerConnections[0]?.status ?? "not_connected",
-              securityScore: p.metricSnapshots[0] ? Number(p.metricSnapshots[0].value) : null,
-              openFindings: p.securityFindings.length,
-              criticalFindings: p.securityFindings.filter((f) => f.severity === "critical").length,
-            })),
-          });
+          return runAiDiagnostic(
+            {
+              mode: "global_health",
+              question,
+              workspaceProjects: projects.map((p) => ({
+                id: p.id,
+                name: p.name,
+                environment: p.environment,
+                provider: p.providerConnections[0]?.provider ?? "unassigned",
+                connectionStatus: p.providerConnections[0]?.status ?? "not_connected",
+                securityScore: p.metricSnapshots[0] ? Number(p.metricSnapshots[0].value) : null,
+                openFindings: p.securityFindings.length,
+                criticalFindings: p.securityFindings.filter((f) => f.severity === "critical")
+                  .length,
+              })),
+            },
+            {
+              workersAi: cf.env.AI,
+              workersAiModel: cf.env.CLOUDFLARE_AI_MODEL,
+              aiGatewayId: cf.env.CLOUDFLARE_AI_GATEWAY_ID,
+            },
+          );
         },
       },
       audit,
@@ -117,6 +132,6 @@ export async function POST(request: Request): Promise<Response> {
     if (error instanceof RateLimitError) return errorResponse(error.code, error.message, 429);
     throw error;
   } finally {
-    await database?.$disconnect();
+    await disposeDb?.();
   }
 }

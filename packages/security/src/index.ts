@@ -469,7 +469,29 @@ interface RateLimitWindow {
   startedAt: number;
 }
 
-export class FixedWindowRateLimiter {
+export interface RateLimiterPort {
+  assertAllowed(key: string): void | Promise<void>;
+}
+
+export interface CloudflareRateLimitBindingLike {
+  limit(options: { readonly key: string }): Promise<{ readonly success: boolean }>;
+}
+
+export class CloudflareBindingRateLimiter implements RateLimiterPort {
+  constructor(
+    private readonly binding: CloudflareRateLimitBindingLike,
+    private readonly periodSeconds: 10 | 60 = 60,
+  ) {}
+
+  async assertAllowed(key: string): Promise<void> {
+    const decision = await this.binding.limit({ key });
+    if (!decision.success) {
+      throw new RateLimitError(this.periodSeconds * 1000);
+    }
+  }
+}
+
+export class FixedWindowRateLimiter implements RateLimiterPort {
   private readonly windows = new Map<string, RateLimitWindow>();
 
   constructor(
@@ -522,7 +544,7 @@ export interface ExecuteProjectActionInput<T = unknown> extends ProjectActionAut
   readonly resourceId?: string;
   readonly requestId: string;
   readonly rateLimitKey?: string;
-  readonly rateLimiter?: FixedWindowRateLimiter;
+  readonly rateLimiter?: RateLimiterPort;
   readonly metadata?: Readonly<Record<string, unknown>>;
   readonly resultMetadata?: (result: T) => Readonly<Record<string, unknown>>;
   readonly execute: () => Promise<T>;
@@ -571,7 +593,7 @@ export async function executeAuthorizedProjectAction<T>(
   try {
     await authorizeProjectAction(input.principal, input, scopeResolver);
     if (input.rateLimiter && input.rateLimitKey) {
-      input.rateLimiter.assertAllowed(input.rateLimitKey);
+      await input.rateLimiter.assertAllowed(input.rateLimitKey);
     }
   } catch (error) {
     await audit.write(auditEntry(input, "denied", error));
@@ -597,7 +619,7 @@ export interface ExecuteWorkspaceActionInput<T> {
   readonly resourceId?: string;
   readonly requestId: string;
   readonly rateLimitKey?: string;
-  readonly rateLimiter?: FixedWindowRateLimiter;
+  readonly rateLimiter?: RateLimiterPort;
   readonly execute: () => Promise<T>;
 }
 
@@ -622,7 +644,7 @@ export async function executeAuthorizedWorkspaceAction<T>(
     }
     assertPermission(input.principal.role, input.permission);
     if (input.rateLimiter && input.rateLimitKey) {
-      input.rateLimiter.assertAllowed(input.rateLimitKey);
+      await input.rateLimiter.assertAllowed(input.rateLimitKey);
     }
   } catch (error) {
     await audit.write(entry("denied", error));

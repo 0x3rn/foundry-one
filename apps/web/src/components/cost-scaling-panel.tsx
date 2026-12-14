@@ -379,8 +379,9 @@ export function CostScalingPanel({
                   }))
                 }
               >
-                <option value="hybrid">Hybrid (Memory + Upstash)</option>
-                <option value="upstash_redis">Upstash Redis</option>
+                <option value="hybrid">Hybrid (Memory + Cloudflare KV)</option>
+                <option value="cloudflare_kv">Cloudflare KV</option>
+                <option value="workers_cache">Workers Cache API</option>
                 <option value="memory">Memory only</option>
               </select>
             </label>

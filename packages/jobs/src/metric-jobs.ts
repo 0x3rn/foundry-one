@@ -225,3 +225,78 @@ export class ScheduledSecurityScanJob {
     return { scanned, failed };
   }
 }
+
+export type CloudflareScheduledJobKind =
+  "metrics.collect" | "health.check" | "security.scan" | "alerts.evaluate";
+
+export function resolveCronTasks(cron: string): readonly CloudflareScheduledJobKind[] {
+  switch (cron.trim()) {
+    case "*/5 * * * *":
+      return ["health.check", "alerts.evaluate"];
+    case "*/15 * * * *":
+      return ["metrics.collect"];
+    case "0 * * * *":
+      return ["security.scan"];
+    default:
+      return [];
+  }
+}
+
+export type FoundryQueueMessage =
+  | {
+      readonly kind: "alert_notification";
+      readonly workspaceId: string;
+      readonly projectId?: string;
+      readonly alertId?: string;
+      readonly channel: "email" | "webhook" | "slack" | "discord" | "telegram";
+      readonly webhookUrl?: string;
+      readonly webhookSecret?: string;
+      readonly emailRecipient?: string;
+      readonly event: {
+        readonly alertId: string;
+        readonly alertName?: string;
+        readonly workspaceId: string;
+        readonly projectId: string;
+        readonly projectName: string;
+        readonly severity: string;
+        readonly summary: string;
+        readonly fingerprint: string;
+        readonly evaluatedAt: string;
+        readonly channels: readonly string[];
+      };
+    }
+  | {
+      readonly kind: "webhook_delivery";
+      readonly workspaceId: string;
+      readonly url: string;
+      readonly secret: string;
+      readonly eventName: string;
+      readonly payload: Readonly<Record<string, unknown>>;
+    };
+
+export interface CloudflareQueueMessageHandle<T = FoundryQueueMessage> {
+  readonly body: T;
+  ack(): void;
+  retry(): void;
+}
+
+export async function processFoundryQueueBatch(
+  messages: readonly CloudflareQueueMessageHandle[],
+  handler: (message: FoundryQueueMessage) => Promise<void>,
+): Promise<{ readonly acked: number; readonly retried: number }> {
+  let acked = 0;
+  let retried = 0;
+
+  for (const entry of messages) {
+    try {
+      await handler(entry.body);
+      entry.ack();
+      acked += 1;
+    } catch {
+      entry.retry();
+      retried += 1;
+    }
+  }
+
+  return { acked, retried };
+}

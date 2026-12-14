@@ -1,4 +1,5 @@
-export type CacheStrategyMode = "memory" | "upstash_redis" | "hybrid";
+export type CacheStrategyMode =
+  "memory" | "cloudflare_kv" | "workers_cache" | "hybrid" | "upstash_redis";
 
 export interface OperationalScalingPolicy {
   readonly jobConcurrency: {
@@ -99,9 +100,15 @@ export function validateOperationalScalingPolicy(input: unknown): OperationalSca
   const providerRateLimits = asObject(root.providerRateLimits, "providerRateLimits");
 
   const mode = cacheStrategy.mode;
-  if (mode !== "memory" && mode !== "upstash_redis" && mode !== "hybrid") {
+  if (
+    mode !== "memory" &&
+    mode !== "cloudflare_kv" &&
+    mode !== "workers_cache" &&
+    mode !== "hybrid" &&
+    mode !== "upstash_redis"
+  ) {
     throw new ScalingPolicyValidationError(
-      "cacheStrategy.mode must be memory, upstash_redis, or hybrid.",
+      "cacheStrategy.mode must be memory, cloudflare_kv, workers_cache, or hybrid.",
     );
   }
 
@@ -197,7 +204,7 @@ export function evaluateScalingPlan(
 
   if (projectCount > 10 && validated.cacheStrategy.mode === "memory") {
     warnings.push(
-      "In-memory caching with more than 10 projects risks cold-worker cache misses; switch cacheStrategy.mode to hybrid or upstash_redis.",
+      "In-memory caching with more than 10 projects risks cold-worker cache misses; switch cacheStrategy.mode to hybrid or cloudflare_kv.",
     );
   }
 

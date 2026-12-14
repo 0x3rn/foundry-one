@@ -1,3 +1,5 @@
+export { emitCloudflareWorkerLog, type CloudflareWorkerLogInput } from "./cloudflare-observability";
+
 export {
   buildScrubbedSentryEvent,
   reportErrorToSentry,

@@ -1,7 +1,12 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "@better-auth/prisma-adapter";
 import { nextCookies } from "better-auth/next-js";
-import { getDatabaseClient } from "@foundry/database";
+import {
+  createDatabaseClient,
+  getDatabaseClient,
+  type HyperdriveBindingLike,
+  type PrismaClient,
+} from "@foundry/database";
 import { assertPermission, type Permission } from "@foundry/security";
 import type { WorkspaceRole } from "@foundry/types";
 
@@ -42,7 +47,12 @@ export class WorkspaceScopeError extends Error {
   }
 }
 
-export function getAuth() {
+export interface GetAuthOptions {
+  readonly database?: PrismaClient;
+  readonly hyperdrive?: HyperdriveBindingLike;
+}
+
+export function getAuth(options?: GetAuthOptions) {
   const secret = process.env.BETTER_AUTH_SECRET;
 
   if (!secret) {
@@ -74,9 +84,14 @@ export function getAuth() {
           ]),
         );
   const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+  const database =
+    options?.database ??
+    (options?.hyperdrive
+      ? createDatabaseClient({ hyperdrive: options.hyperdrive })
+      : getDatabaseClient());
 
   return betterAuth({
-    database: prismaAdapter(getDatabaseClient(), {
+    database: prismaAdapter(database, {
       provider: "postgresql",
     }),
     emailAndPassword: {
@@ -85,6 +100,9 @@ export function getAuth() {
     advanced: {
       database: {
         joins: true,
+      },
+      ipAddress: {
+        ipAddressHeaders: ["cf-connecting-ip", "x-forwarded-for"],
       },
     },
     baseURL,

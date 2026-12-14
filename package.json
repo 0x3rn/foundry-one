@@ -47,6 +47,7 @@
     "test:automation-platform": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-automation-platform.ts",
     "test:ai-diagnostics": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-ai-diagnostics.ts",
     "test:cost-anomalies-expansion": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-cost-anomalies-expansion.ts",
+    "test:cloudflare-native": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-cloudflare-native.ts",
     "test:mvp-hardening": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-mvp-hardening.ts",
     "test:control-center": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-control-center.ts",
     "test:database-transfer": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-database-transfer.ts",

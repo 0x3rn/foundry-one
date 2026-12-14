@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { WebhookUrlValidationError } from "@foundry/analytics";
-import { AuthConfigurationError, getAuth, type AuthenticatedPrincipal } from "@foundry/auth";
+import { AuthConfigurationError, type AuthenticatedPrincipal } from "@foundry/auth";
 import {
   AlertRuleNotFoundError,
-  createDatabaseClient,
   PrismaAlertStore,
   PrismaAuditLogWriter,
+  type PrismaClient,
 } from "@foundry/database";
 import {
   AuthorizationError,
@@ -15,6 +15,11 @@ import {
   WorkspaceScopeError,
 } from "@foundry/security";
 import { AlertsSearchValidationError, parseAlertsPostRequest } from "@/lib/alerts-search";
+import {
+  createRequestAuth,
+  createRequestRateLimiter,
+  getFoundryCloudflareContext,
+} from "@/lib/cloudflare-runtime";
 
 const alertsRateLimiter = new FixedWindowRateLimiter(60, 60_000);
 
@@ -27,14 +32,19 @@ function requestId(request: Request): string {
   return supplied && supplied.length <= 128 ? supplied : randomUUID();
 }
 
-async function resolveWorkspaceMembership(request: Request, requestedWorkspaceId?: string) {
-  const session = await getAuth().api.getSession({ headers: request.headers });
+async function resolveWorkspaceMembership(
+  request: Request,
+  cfEnv?: Partial<CloudflareEnv>,
+  requestedWorkspaceId?: string,
+) {
+  const { auth, database } = createRequestAuth(cfEnv);
+  const session = await auth.api.getSession({ headers: request.headers });
   if (!session) {
     return {
+      database,
       error: errorResponse("UNAUTHENTICATED", "A valid session is required.", 401),
     } as const;
   }
-  const database = createDatabaseClient();
   const membership = await database.workspaceMember.findFirst({
     where: {
       userId: session.user.id,
@@ -84,12 +94,13 @@ function handleError(error: unknown, forbiddenMessage: string): Response {
 }
 
 export async function GET(request: Request): Promise<Response> {
-  let database: ReturnType<typeof createDatabaseClient> | undefined;
+  let database: PrismaClient | undefined;
 
   try {
     const url = new URL(request.url);
     const workspaceId = url.searchParams.get("workspaceId")?.trim() || undefined;
-    const resolved = await resolveWorkspaceMembership(request, workspaceId);
+    const cf = await getFoundryCloudflareContext();
+    const resolved = await resolveWorkspaceMembership(request, cf.env, workspaceId);
     database = resolved.database;
     if ("error" in resolved && resolved.error) return resolved.error;
 
@@ -106,7 +117,7 @@ export async function GET(request: Request): Promise<Response> {
         resourceType: "alert",
         resourceId: membership.workspaceId,
         requestId: requestId(request),
-        rateLimiter: alertsRateLimiter,
+        rateLimiter: createRequestRateLimiter(cf.env, "api", alertsRateLimiter),
         rateLimitKey: `${membership.workspaceId}:${resolved.session.user.id}`,
         execute: async () => {
           const [rules, notifications, projects] = await Promise.all([
@@ -142,11 +153,12 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  let database: ReturnType<typeof createDatabaseClient> | undefined;
+  let database: PrismaClient | undefined;
 
   try {
     const parsed = await parseAlertsPostRequest(request);
-    const resolved = await resolveWorkspaceMembership(request, parsed.workspaceId);
+    const cf = await getFoundryCloudflareContext();
+    const resolved = await resolveWorkspaceMembership(request, cf.env, parsed.workspaceId);
     database = resolved.database;
     if ("error" in resolved && resolved.error) return resolved.error;
 
@@ -169,7 +181,7 @@ export async function POST(request: Request): Promise<Response> {
             ? parsed.notificationId
             : membership.workspaceId,
         requestId: requestId(request),
-        rateLimiter: alertsRateLimiter,
+        rateLimiter: createRequestRateLimiter(cf.env, "api", alertsRateLimiter),
         rateLimitKey: `${membership.workspaceId}:${resolved.session.user.id}`,
         execute: async () => {
           if (parsed.operation === "acknowledge-notification") {
@@ -177,7 +189,11 @@ export async function POST(request: Request): Promise<Response> {
             return { acknowledged: true };
           }
           if (parsed.operation === "evaluate-rules") {
-            const evaluation = await store.evaluateAndDispatch(membership.workspaceId);
+            const evaluation = await store.evaluateAndDispatch(membership.workspaceId, {
+              emailSender: cf.env.EMAIL,
+              emailFrom: cf.env.FOUNDRY_EMAIL_FROM,
+              queueProducer: cf.env.FOUNDRY_EVENTS_QUEUE,
+            });
             return { evaluation };
           }
           if (parsed.projectId) {
@@ -210,7 +226,7 @@ export async function POST(request: Request): Promise<Response> {
 }
 
 export async function PATCH(request: Request): Promise<Response> {
-  let database: ReturnType<typeof createDatabaseClient> | undefined;
+  let database: PrismaClient | undefined;
 
   try {
     const body = (await request.json()) as {
@@ -221,7 +237,8 @@ export async function PATCH(request: Request): Promise<Response> {
     if (!body?.alertId || typeof body.enabled !== "boolean") {
       throw new AlertsSearchValidationError("alertId and boolean enabled are required.");
     }
-    const resolved = await resolveWorkspaceMembership(request, body.workspaceId);
+    const cf = await getFoundryCloudflareContext();
+    const resolved = await resolveWorkspaceMembership(request, cf.env, body.workspaceId);
     database = resolved.database;
     if ("error" in resolved && resolved.error) return resolved.error;
 
@@ -238,7 +255,7 @@ export async function PATCH(request: Request): Promise<Response> {
         resourceType: "alert",
         resourceId: body.alertId,
         requestId: requestId(request),
-        rateLimiter: alertsRateLimiter,
+        rateLimiter: createRequestRateLimiter(cf.env, "api", alertsRateLimiter),
         rateLimitKey: `${membership.workspaceId}:${resolved.session.user.id}`,
         execute: async () => {
           const rule = await store.toggleRule(membership.workspaceId, body.alertId!, body.enabled!);
@@ -257,7 +274,7 @@ export async function PATCH(request: Request): Promise<Response> {
 }
 
 export async function DELETE(request: Request): Promise<Response> {
-  let database: ReturnType<typeof createDatabaseClient> | undefined;
+  let database: PrismaClient | undefined;
 
   try {
     const url = new URL(request.url);
@@ -266,7 +283,8 @@ export async function DELETE(request: Request): Promise<Response> {
     if (!alertId) {
       throw new AlertsSearchValidationError("alertId is required.");
     }
-    const resolved = await resolveWorkspaceMembership(request, workspaceId);
+    const cf = await getFoundryCloudflareContext();
+    const resolved = await resolveWorkspaceMembership(request, cf.env, workspaceId);
     database = resolved.database;
     if ("error" in resolved && resolved.error) return resolved.error;
 
@@ -283,7 +301,7 @@ export async function DELETE(request: Request): Promise<Response> {
         resourceType: "alert",
         resourceId: alertId,
         requestId: requestId(request),
-        rateLimiter: alertsRateLimiter,
+        rateLimiter: createRequestRateLimiter(cf.env, "api", alertsRateLimiter),
         rateLimitKey: `${membership.workspaceId}:${resolved.session.user.id}`,
         execute: async () => {
           await store.deleteRule(membership.workspaceId, alertId);

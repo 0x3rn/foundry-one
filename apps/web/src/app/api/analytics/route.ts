@@ -1,15 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { computeCrossProjectAnalytics } from "@foundry/analytics";
-import { AuthConfigurationError, getAuth, type AuthenticatedPrincipal } from "@foundry/auth";
+import { AuthConfigurationError, type AuthenticatedPrincipal } from "@foundry/auth";
 import {
-  createDatabaseClient,
   PrismaAnalyticsStore,
   PrismaAuditLogWriter,
   PrismaProviderConnectionStore,
+  type PrismaClient,
 } from "@foundry/database";
 import { createKeyringFromEnvironment, CredentialVault, VaultError } from "@foundry/encryption";
 import {
-  createEnvironmentCache,
   foundryScheduledTasks,
   MemoryCacheStore,
   ScheduledMetricCollectionJob,
@@ -24,6 +23,12 @@ import {
   RateLimitError,
   WorkspaceScopeError,
 } from "@foundry/security";
+import {
+  createRequestAuth,
+  createRequestCache,
+  createRequestRateLimiter,
+  getFoundryCloudflareContext,
+} from "@/lib/cloudflare-runtime";
 import {
   analyticsCacheKey,
   AnalyticsRequestValidationError,
@@ -43,15 +48,20 @@ function requestId(request: Request): string {
   return supplied && supplied.length <= 128 ? supplied : randomUUID();
 }
 
-async function resolveWorkspaceContext(request: Request, requestedWorkspaceId?: string) {
-  const session = await getAuth().api.getSession({ headers: request.headers });
+async function resolveWorkspaceContext(
+  request: Request,
+  cfEnv?: Partial<CloudflareEnv>,
+  requestedWorkspaceId?: string,
+) {
+  const { auth, database } = createRequestAuth(cfEnv);
+  const session = await auth.api.getSession({ headers: request.headers });
   if (!session) {
     return {
+      database,
       error: errorResponse("UNAUTHENTICATED", "A valid session is required.", 401),
     } as const;
   }
 
-  const database = createDatabaseClient();
   const membership = await database.workspaceMember.findFirst({
     where: {
       userId: session.user.id,
@@ -83,16 +93,17 @@ async function resolveWorkspaceContext(request: Request, requestedWorkspaceId?: 
 }
 
 export async function GET(request: Request): Promise<Response> {
-  let database: ReturnType<typeof createDatabaseClient> | undefined;
+  let database: PrismaClient | undefined;
 
   try {
     const parsed = parseAnalyticsGetRequest(request.url);
-    const resolved = await resolveWorkspaceContext(request, parsed.workspaceId);
+    const cf = await getFoundryCloudflareContext();
+    const resolved = await resolveWorkspaceContext(request, cf.env, parsed.workspaceId);
     database = resolved.database;
     if ("error" in resolved && resolved.error) return resolved.error;
 
     const { membership, principal } = resolved;
-    const cache = createEnvironmentCache(sharedFallbackCache);
+    const cache = createRequestCache(cf.env, sharedFallbackCache);
     const key = analyticsCacheKey(membership.workspaceId, parsed.windowDays);
     const audit = new PrismaAuditLogWriter(database!);
 
@@ -105,7 +116,7 @@ export async function GET(request: Request): Promise<Response> {
         resourceType: "workspace_analytics",
         resourceId: membership.workspaceId,
         requestId: requestId(request),
-        rateLimiter: analyticsRateLimiter,
+        rateLimiter: createRequestRateLimiter(cf.env, "api", analyticsRateLimiter),
         rateLimitKey: `${membership.workspaceId}:${resolved.session.user.id}`,
         execute: async () => {
           if (!parsed.bypassCache) {
@@ -177,16 +188,17 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  let database: ReturnType<typeof createDatabaseClient> | undefined;
+  let database: PrismaClient | undefined;
 
   try {
     const parsed = await parseAnalyticsPostRequest(request);
-    const resolved = await resolveWorkspaceContext(request, parsed.workspaceId);
+    const cf = await getFoundryCloudflareContext();
+    const resolved = await resolveWorkspaceContext(request, cf.env, parsed.workspaceId);
     database = resolved.database;
     if ("error" in resolved && resolved.error) return resolved.error;
 
     const { membership, principal } = resolved;
-    const cache = createEnvironmentCache(sharedFallbackCache);
+    const cache = createRequestCache(cf.env, sharedFallbackCache);
     const audit = new PrismaAuditLogWriter(database!);
     const analyticsStore = new PrismaAnalyticsStore(database!);
 
@@ -200,7 +212,7 @@ export async function POST(request: Request): Promise<Response> {
         resourceId:
           parsed.operation === "toggle-favorite" ? parsed.projectId : membership.workspaceId,
         requestId: requestId(request),
-        rateLimiter: analyticsRateLimiter,
+        rateLimiter: createRequestRateLimiter(cf.env, "api", analyticsRateLimiter),
         rateLimitKey: `${membership.workspaceId}:${resolved.session.user.id}`,
         execute: async () => {
           if (parsed.operation === "toggle-favorite") {

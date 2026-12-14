@@ -3,6 +3,16 @@ import { redactLogMessage, redactSensitiveMetadata } from "@foundry/observabilit
 import { classifySql, type SqlClassification } from "@foundry/security";
 import type { ProviderName } from "@foundry/types";
 
+export const DEFAULT_WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+
+export interface WorkersAiBindingLike {
+  run(
+    model: string,
+    inputs: Readonly<Record<string, unknown>>,
+    options?: { readonly gateway?: { readonly id: string } },
+  ): Promise<unknown>;
+}
+
 export type AiDiagnosticMode = "sql" | "security" | "logs" | "performance" | "global_health";
 
 export interface AiDiagnosticProposal {
@@ -421,6 +431,9 @@ export async function runAiDiagnostic(
       readonly apiKey?: string;
       readonly model?: string;
     };
+    readonly workersAi?: WorkersAiBindingLike;
+    readonly workersAiModel?: string;
+    readonly aiGatewayId?: string;
     readonly httpFetch?: AiLlmFetchLike;
   } = {},
 ): Promise<AiDiagnosticResult> {
@@ -437,6 +450,11 @@ export async function runAiDiagnostic(
   const apiKey = options.llmConfig?.apiKey ?? process.env.FOUNDRY_AI_API_KEY;
   const configuredModel =
     options.llmConfig?.model ?? process.env.FOUNDRY_AI_MODEL ?? "foundry-llm-compatible";
+  const workersAiModel =
+    options.workersAiModel?.trim() ||
+    process.env.CLOUDFLARE_AI_MODEL?.trim() ||
+    DEFAULT_WORKERS_AI_MODEL;
+  const gatewayId = options.aiGatewayId?.trim() || process.env.CLOUDFLARE_AI_GATEWAY_ID?.trim();
 
   let model = "foundry-deterministic-v1";
   let provider = "local-heuristic";
@@ -444,7 +462,77 @@ export async function runAiDiagnostic(
   let keyObservations = heuristic.observations;
   let proposals = heuristic.proposals;
 
-  if (apiUrl && apiKey) {
+  const systemPrompt =
+    "You are Foundry One's read-only operations diagnostician. Never assume credentials. Return JSON with summary, keyObservations (string[]), and optional sqlProposal (string).";
+
+  const applyModelOutput = (content: string, resolvedModel: string, resolvedProvider: string) => {
+    const trimmed = content.trim();
+    if (!trimmed) return;
+    model = resolvedModel;
+    provider = resolvedProvider;
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        readonly summary?: string;
+        readonly keyObservations?: readonly string[];
+        readonly sqlProposal?: string;
+      };
+      if (parsed.summary) summary = parsed.summary;
+      if (Array.isArray(parsed.keyObservations) && parsed.keyObservations.length > 0) {
+        keyObservations = parsed.keyObservations;
+      }
+      if (
+        scrubbedContext.mode === "sql" &&
+        typeof parsed.sqlProposal === "string" &&
+        parsed.sqlProposal.trim()
+      ) {
+        proposals = [
+          {
+            id: "sql-llm-1",
+            title: "AI-generated SQL proposal",
+            kind: "sql",
+            content: parsed.sqlProposal.trim(),
+            rationale: "Generated from schema context with safety classification attached.",
+            sqlClassification: classifySql(parsed.sqlProposal.trim()),
+            requiresReview: true,
+            autoExecuted: false,
+          },
+        ];
+      }
+    } catch {
+      summary = trimmed.slice(0, 600);
+    }
+  };
+
+  if (options.workersAi) {
+    try {
+      const aiResult = (await options.workersAi.run(
+        workersAiModel,
+        {
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: promptText },
+          ],
+          temperature: 0.1,
+        },
+        gatewayId ? { gateway: { id: gatewayId } } : undefined,
+      )) as {
+        readonly response?: string;
+        readonly choices?: readonly { readonly message?: { readonly content?: string } }[];
+      } | null;
+
+      const content =
+        typeof aiResult?.response === "string"
+          ? aiResult.response
+          : aiResult?.choices?.[0]?.message?.content;
+      if (typeof content === "string" && content.trim()) {
+        applyModelOutput(content, workersAiModel, "cloudflare-workers-ai");
+      }
+    } catch {
+      // Fall back gracefully to configured HTTP LLM or deterministic heuristic analysis.
+    }
+  }
+
+  if (provider === "local-heuristic" && apiUrl && apiKey) {
     const fetchFn: AiLlmFetchLike =
       options.httpFetch ??
       ((url, init) =>
@@ -463,11 +551,7 @@ export async function runAiDiagnostic(
         body: JSON.stringify({
           model: configuredModel,
           messages: [
-            {
-              role: "system",
-              content:
-                "You are Foundry One's read-only operations diagnostician. Never assume credentials. Return JSON with summary, keyObservations (string[]), and optional sqlProposal (string).",
-            },
+            { role: "system", content: systemPrompt },
             { role: "user", content: promptText },
           ],
           temperature: 0.1,
@@ -477,41 +561,9 @@ export async function runAiDiagnostic(
         const body = (await response.json()) as {
           readonly choices?: readonly { readonly message?: { readonly content?: string } }[];
         };
-        const content = body.choices?.[0]?.message?.content?.trim();
-        if (content) {
-          model = configuredModel;
-          provider = "configured-http-llm";
-          try {
-            const parsed = JSON.parse(content) as {
-              readonly summary?: string;
-              readonly keyObservations?: readonly string[];
-              readonly sqlProposal?: string;
-            };
-            if (parsed.summary) summary = parsed.summary;
-            if (Array.isArray(parsed.keyObservations) && parsed.keyObservations.length > 0) {
-              keyObservations = parsed.keyObservations;
-            }
-            if (
-              scrubbedContext.mode === "sql" &&
-              typeof parsed.sqlProposal === "string" &&
-              parsed.sqlProposal.trim()
-            ) {
-              proposals = [
-                {
-                  id: "sql-llm-1",
-                  title: "AI-generated SQL proposal",
-                  kind: "sql",
-                  content: parsed.sqlProposal.trim(),
-                  rationale: "Generated from schema context with safety classification attached.",
-                  sqlClassification: classifySql(parsed.sqlProposal.trim()),
-                  requiresReview: true,
-                  autoExecuted: false,
-                },
-              ];
-            }
-          } catch {
-            summary = content.slice(0, 600);
-          }
+        const content = body.choices?.[0]?.message?.content;
+        if (typeof content === "string" && content.trim()) {
+          applyModelOutput(content, configuredModel, "configured-http-llm");
         }
       }
     } catch {

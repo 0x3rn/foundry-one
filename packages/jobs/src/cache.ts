@@ -132,11 +132,88 @@ export class UpstashRedisCache implements CachePort {
   }
 }
 
-export function createEnvironmentCache(fallback?: CachePort): CachePort {
+export interface CloudflareKvNamespaceLike {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, options?: { readonly expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(options?: { readonly prefix?: string; readonly cursor?: string }): Promise<{
+    readonly keys: readonly { readonly name: string }[];
+    readonly list_complete?: boolean;
+    readonly cursor?: string;
+  }>;
+}
+
+/** Native Cloudflare Workers KV cache implementing CachePort (minimum 60s KV expirationTtl). */
+export class CloudflareKvCache implements CachePort {
+  constructor(private readonly kv: CloudflareKvNamespaceLike) {}
+
+  async get<T>(key: string): Promise<T | undefined> {
+    try {
+      const raw = await this.kv.get(key);
+      if (!raw) return undefined;
+      return JSON.parse(raw) as T;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async set<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
+    const expirationTtl = Math.max(60, Math.trunc(ttlSeconds));
+    try {
+      await this.kv.put(key, JSON.stringify(value), { expirationTtl });
+    } catch {
+      // Cache writes degrade gracefully to direct Neon/Hyperdrive reads.
+    }
+  }
+
+  async del(key: string): Promise<void> {
+    try {
+      await this.kv.delete(key);
+    } catch {
+      // Ignore cache delete failure.
+    }
+  }
+
+  async invalidatePrefix(prefix: string): Promise<void> {
+    try {
+      let cursor: string | undefined;
+      do {
+        const page = await this.kv.list({ prefix, ...(cursor ? { cursor } : {}) });
+        for (const entry of page.keys) {
+          await this.kv.delete(entry.name);
+        }
+        cursor = page.list_complete === false ? page.cursor : undefined;
+      } while (cursor);
+    } catch {
+      // Ignore prefix invalidation failures.
+    }
+  }
+}
+
+export interface CreateEnvironmentCacheOptions {
+  readonly kv?: CloudflareKvNamespaceLike;
+  readonly fallback?: CachePort;
+}
+
+function isCachePort(value: unknown): value is CachePort {
+  return Boolean(value && typeof value === "object" && "get" in value && "set" in value);
+}
+
+export function createEnvironmentCache(
+  input?: CachePort | CreateEnvironmentCacheOptions,
+): CachePort {
+  const options: CreateEnvironmentCacheOptions = isCachePort(input)
+    ? { fallback: input }
+    : (input ?? {});
+
+  if (options.kv) {
+    return new CloudflareKvCache(options.kv);
+  }
+
   const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
   const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
   if (url && token) {
     return new UpstashRedisCache({ restUrl: url, restToken: token });
   }
-  return fallback ?? new MemoryCacheStore();
+  return options.fallback ?? new MemoryCacheStore();
 }

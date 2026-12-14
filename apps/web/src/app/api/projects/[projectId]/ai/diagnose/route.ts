@@ -4,8 +4,8 @@ import {
   runAiDiagnostic,
   type AiDiagnosticMode,
 } from "@foundry/analytics";
-import { AuthConfigurationError, getAuth, type AuthenticatedPrincipal } from "@foundry/auth";
-import { createDatabaseClient, PrismaAuditLogWriter } from "@foundry/database";
+import { AuthConfigurationError, type AuthenticatedPrincipal } from "@foundry/auth";
+import { PrismaAuditLogWriter } from "@foundry/database";
 import {
   AuthorizationError,
   executeAuthorizedProjectAction,
@@ -14,6 +14,11 @@ import {
   RateLimitError,
   type Permission,
 } from "@foundry/security";
+import {
+  createRequestAuth,
+  createRequestRateLimiter,
+  getFoundryCloudflareContext,
+} from "@/lib/cloudflare-runtime";
 
 const aiRateLimiter = new FixedWindowRateLimiter(30, 60_000);
 
@@ -56,10 +61,14 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ projectId: string }> },
 ): Promise<Response> {
-  let database: ReturnType<typeof createDatabaseClient> | undefined;
+  let disposeDb: (() => Promise<void>) | undefined;
 
   try {
-    const session = await getAuth().api.getSession({ headers: request.headers });
+    const cf = await getFoundryCloudflareContext();
+    const requestAuth = createRequestAuth(cf.env);
+    const client = requestAuth.database;
+    disposeDb = requestAuth.dispose;
+    const session = await requestAuth.auth.api.getSession({ headers: request.headers });
     if (!session) return errorResponse("UNAUTHENTICATED", "A valid session is required.", 401);
 
     const { projectId } = await context.params;
@@ -79,8 +88,6 @@ export async function POST(
       return errorResponse("INVALID_INPUT", "question is required.", 400);
     }
 
-    const client = createDatabaseClient();
-    database = client;
     // Strictly exclude Credential relation — AI diagnostics never touches secret ciphertext or keys.
     const project = await client.project.findFirst({
       where: {
@@ -169,33 +176,40 @@ export async function POST(
         resourceType: "ai_diagnostic",
         resourceId: mode,
         requestId: requestId(request),
-        rateLimiter: aiRateLimiter,
+        rateLimiter: createRequestRateLimiter(cf.env, "api", aiRateLimiter),
         rateLimitKey: `${project.workspaceId}:${session.user.id}`,
         execute: () =>
-          runAiDiagnostic({
-            mode: mode as AiDiagnosticMode,
-            question,
-            projectId: project.id,
-            projectName: project.name,
-            provider: conn?.provider ?? "unassigned",
-            tables: readSchemaTables(schemaIntegration?.config),
-            findings: project.securityFindings.map((f) => {
-              const ev =
-                f.evidence && typeof f.evidence === "object" && !Array.isArray(f.evidence)
-                  ? (f.evidence as Record<string, unknown>)
-                  : {};
-              return {
-                id: f.id,
-                ruleCode: typeof ev.ruleCode === "string" ? ev.ruleCode : f.resourceType,
-                severity: f.severity,
-                state: f.state,
-                title: f.title,
-                ...(f.resourceId ? { resourceId: f.resourceId } : {}),
-              };
-            }),
-            securityScore: metricsMap["security.score"] ?? null,
-            metrics: metricsMap,
-          }),
+          runAiDiagnostic(
+            {
+              mode: mode as AiDiagnosticMode,
+              question,
+              projectId: project.id,
+              projectName: project.name,
+              provider: conn?.provider ?? "unassigned",
+              tables: readSchemaTables(schemaIntegration?.config),
+              findings: project.securityFindings.map((f) => {
+                const ev =
+                  f.evidence && typeof f.evidence === "object" && !Array.isArray(f.evidence)
+                    ? (f.evidence as Record<string, unknown>)
+                    : {};
+                return {
+                  id: f.id,
+                  ruleCode: typeof ev.ruleCode === "string" ? ev.ruleCode : f.resourceType,
+                  severity: f.severity,
+                  state: f.state,
+                  title: f.title,
+                  ...(f.resourceId ? { resourceId: f.resourceId } : {}),
+                };
+              }),
+              securityScore: metricsMap["security.score"] ?? null,
+              metrics: metricsMap,
+            },
+            {
+              workersAi: cf.env.AI,
+              workersAiModel: cf.env.CLOUDFLARE_AI_MODEL,
+              aiGatewayId: cf.env.CLOUDFLARE_AI_GATEWAY_ID,
+            },
+          ),
       },
       scopeResolver,
       audit,
@@ -213,6 +227,6 @@ export async function POST(
     if (error instanceof RateLimitError) return errorResponse(error.code, error.message, 429);
     throw error;
   } finally {
-    await database?.$disconnect();
+    await disposeDb?.();
   }
 }

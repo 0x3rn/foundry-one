@@ -75,11 +75,35 @@ export class DatabaseConfigurationError extends Error {
   }
 }
 
-export function createDatabaseClient(connectionString = process.env.DATABASE_URL): PrismaClient {
+export interface HyperdriveBindingLike {
+  readonly connectionString: string;
+}
+
+export interface DatabaseClientOptions {
+  readonly connectionString?: string;
+  readonly hyperdrive?: HyperdriveBindingLike;
+}
+
+export function resolveDatabaseConnectionString(input?: string | DatabaseClientOptions): string {
+  const connectionString =
+    typeof input === "string"
+      ? input
+      : (input?.hyperdrive?.connectionString ??
+        input?.connectionString ??
+        process.env.DATABASE_URL);
   if (!connectionString) {
     throw new DatabaseConfigurationError();
   }
+  return connectionString;
+}
 
+function isCloudflareWorkersRuntime(): boolean {
+  const nav = (globalThis as { readonly navigator?: { readonly userAgent?: string } }).navigator;
+  return nav?.userAgent === "Cloudflare-Workers";
+}
+
+export function createDatabaseClient(input?: string | DatabaseClientOptions): PrismaClient {
+  const connectionString = resolveDatabaseConnectionString(input);
   const adapter = new PrismaPg({ connectionString });
 
   return new PrismaClient({
@@ -91,7 +115,11 @@ const globalForFoundry = globalThis as typeof globalThis & {
   foundryDatabaseClient?: PrismaClient;
 };
 
-export function getDatabaseClient(): PrismaClient {
+export function getDatabaseClient(input?: string | DatabaseClientOptions): PrismaClient {
+  if (input || isCloudflareWorkersRuntime()) {
+    return createDatabaseClient(input);
+  }
+
   if (!globalForFoundry.foundryDatabaseClient) {
     globalForFoundry.foundryDatabaseClient = createDatabaseClient();
   }

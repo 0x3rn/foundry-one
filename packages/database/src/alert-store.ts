@@ -226,7 +226,21 @@ export class PrismaAlertStore {
     });
   }
 
-  async evaluateAndDispatch(workspaceId: string): Promise<{
+  async evaluateAndDispatch(
+    workspaceId: string,
+    options?: {
+      readonly emailSender?: {
+        send(message: {
+          readonly from: string;
+          readonly to: string;
+          readonly subject: string;
+          readonly text: string;
+        }): Promise<unknown>;
+      };
+      readonly emailFrom?: string;
+      readonly queueProducer?: { send(body: unknown): Promise<void> };
+    },
+  ): Promise<{
     readonly evaluatedRules: number;
     readonly triggeredCount: number;
     readonly deliveredCount: number;
@@ -323,11 +337,49 @@ export class PrismaAlertStore {
     for (const event of events) {
       const rule = enabledRules.find((r) => r.id === event.alertId);
       for (const channel of event.channels) {
+        if (channel !== "inbox" && options?.queueProducer) {
+          try {
+            await options.queueProducer.send({
+              kind: "alert_notification",
+              workspaceId,
+              projectId: event.projectId,
+              alertId: event.alertId,
+              channel,
+              ...(rule?.condition.webhookUrl ? { webhookUrl: rule.condition.webhookUrl } : {}),
+              ...(rule?.condition.emailRecipient
+                ? { emailRecipient: rule.condition.emailRecipient }
+                : {}),
+              event,
+            });
+            deliveredCount += 1;
+            await this.database.notification.create({
+              data: {
+                workspaceId,
+                projectId: event.projectId,
+                alertId: event.alertId,
+                channel,
+                status: "pending",
+                payload: {
+                  summary: event.summary,
+                  severity: event.severity,
+                  fingerprint: event.fingerprint,
+                  queued: true,
+                } as Prisma.InputJsonValue,
+              },
+            });
+            continue;
+          } catch {
+            // Fall back to direct synchronous delivery if queue enqueueing is unavailable.
+          }
+        }
+
         const delivery = await deliverAlertNotification({
           channel,
           event,
           webhookUrl: rule?.condition.webhookUrl,
           emailRecipient: rule?.condition.emailRecipient,
+          emailSender: options?.emailSender,
+          emailFrom: options?.emailFrom,
         });
         if (delivery.status === "delivered") deliveredCount += 1;
         else failedDeliveries += 1;

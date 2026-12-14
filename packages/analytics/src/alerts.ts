@@ -307,6 +307,18 @@ export type NotificationFetchLike = (
   },
 ) => Promise<{ readonly ok: boolean; readonly status: number }>;
 
+export interface CloudflareSendEmailMessage {
+  readonly from: string;
+  readonly to: string;
+  readonly subject: string;
+  readonly text: string;
+  readonly html?: string;
+}
+
+export interface CloudflareSendEmailBindingLike {
+  send(message: CloudflareSendEmailMessage): Promise<unknown>;
+}
+
 /** Delivers an evaluated alert event to a channel adapter while isolating delivery failures. */
 export async function deliverAlertNotification(input: {
   readonly channel: NotificationChannel;
@@ -314,6 +326,8 @@ export async function deliverAlertNotification(input: {
   readonly webhookUrl?: string;
   readonly webhookSecret?: string;
   readonly emailRecipient?: string;
+  readonly emailFrom?: string;
+  readonly emailSender?: CloudflareSendEmailBindingLike;
   readonly httpFetch?: NotificationFetchLike;
 }): Promise<NotificationDeliveryResult> {
   const nowIso = new Date().toISOString();
@@ -329,6 +343,25 @@ export async function deliverAlertNotification(input: {
         status: "failed",
         errorMessage: "No valid email recipient configured for email alert delivery.",
       };
+    }
+    if (input.emailSender) {
+      try {
+        const from = input.emailFrom?.trim() || "alerts@foundry.local";
+        await input.emailSender.send({
+          from,
+          to: input.emailRecipient.trim(),
+          subject: `[Foundry One · ${input.event.severity.toUpperCase()}] ${input.event.projectName}`,
+          text: `${input.event.summary}\n\nProject: ${input.event.projectName}\nEvaluated at: ${input.event.evaluatedAt}`,
+        });
+        return { channel: "email", status: "delivered", deliveredAt: nowIso };
+      } catch (error) {
+        return {
+          channel: "email",
+          status: "failed",
+          errorMessage:
+            error instanceof Error ? error.message : "Cloudflare Email Service delivery failed.",
+        };
+      }
     }
     return { channel: "email", status: "delivered", deliveredAt: nowIso };
   }
