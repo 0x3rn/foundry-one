@@ -1,6 +1,19 @@
 import type { EnvironmentName, ProviderConnectionState, ProviderName } from "@foundry/types";
 
 export {
+  AiDiagnosticSafetyError,
+  assertPromptScrubbed,
+  runAiDiagnostic,
+  scrubDiagnosticValue,
+  type AiDiagnosticCitation,
+  type AiDiagnosticContext,
+  type AiDiagnosticMode,
+  type AiDiagnosticProposal,
+  type AiDiagnosticResult,
+  type AiLlmFetchLike,
+} from "./ai-diagnostics";
+
+export {
   buildUnifiedTimeline,
   compareEnvironments,
   groupLogicalApplications,

@@ -9,6 +9,7 @@ import { AlertsCenter } from "@/components/alerts-center";
 import { AnalyticsCenter } from "@/components/analytics-center";
 import { EnvironmentComparison } from "@/components/environment-comparison";
 import { AutomationSettings } from "@/components/automation-settings";
+import { AiDiagnosticsPanel } from "@/components/ai-diagnostics-panel";
 import { DatabaseExplorer } from "@/components/database-explorer";
 import { FirestoreExplorer } from "@/components/firestore-explorer";
 import { RealtimeDatabaseExplorer } from "@/components/realtime-database-explorer";
@@ -74,6 +75,7 @@ const navigationGroups: Array<{ label: string; items: NavigationItem[] }> = [
       { label: "Security", key: "security", capability: "security" },
       { label: "Analytics", key: "analytics", capability: "analytics" },
       { label: "Alerts", key: "alerts", capability: "alerts" },
+      { label: "AI Assistant", key: "ai" },
     ],
   },
   { label: "System", items: [{ label: "Settings", key: "settings" }] },
@@ -170,6 +172,7 @@ export function DashboardShell({
     | "alerts"
     | "environments"
     | "settings"
+    | "ai"
   >("overview");
   const [commandQuery, setCommandQuery] = useState("");
   const [searchResults, setSearchResults] = useState<
@@ -428,6 +431,8 @@ export function DashboardShell({
                         setActiveNav("environments");
                       } else if (item.key === "settings") {
                         setActiveNav("settings");
+                      } else if (item.key === "ai") {
+                        setActiveNav("ai");
                       }
                       setIsNavOpen(false);
                     }}
@@ -544,6 +549,15 @@ export function DashboardShell({
           {activeNav === "settings" ? (
             <section className="foundry-panel" aria-label="Workspace automation settings">
               <AutomationSettings workspaceId={workspaceId} />
+            </section>
+          ) : null}
+          {activeNav === "ai" ? (
+            <section className="foundry-panel" aria-label="AI diagnostics assistant">
+              <AiDiagnosticsPanel
+                workspaceId={workspaceId}
+                projectId={selectedProject?.id}
+                projectName={selectedProject?.name}
+              />
             </section>
           ) : null}
           <section className="foundry-page-heading">

@@ -1,0 +1,122 @@
+import { randomUUID } from "node:crypto";
+import { AiDiagnosticSafetyError, runAiDiagnostic } from "@foundry/analytics";
+import { AuthConfigurationError, getAuth, type AuthenticatedPrincipal } from "@foundry/auth";
+import { createDatabaseClient, PrismaAuditLogWriter } from "@foundry/database";
+import {
+  AuthorizationError,
+  executeAuthorizedWorkspaceAction,
+  FixedWindowRateLimiter,
+  RateLimitError,
+} from "@foundry/security";
+
+const globalAiLimiter = new FixedWindowRateLimiter(30, 60_000);
+
+function errorResponse(code: string, message: string, status: number): Response {
+  return Response.json({ error: { code, message } }, { status });
+}
+
+function requestId(request: Request): string {
+  return request.headers.get("x-request-id")?.trim() || randomUUID();
+}
+
+export async function POST(request: Request): Promise<Response> {
+  let database: ReturnType<typeof createDatabaseClient> | undefined;
+
+  try {
+    const session = await getAuth().api.getSession({ headers: request.headers });
+    if (!session) return errorResponse("UNAUTHENTICATED", "A valid session is required.", 401);
+
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    const requestedWorkspaceId =
+      typeof body?.workspaceId === "string" ? body.workspaceId.trim() : undefined;
+    const question = typeof body?.question === "string" ? body.question.trim() : "";
+    if (!question) return errorResponse("INVALID_INPUT", "question is required.", 400);
+
+    const client = createDatabaseClient();
+    database = client;
+    const membership = await client.workspaceMember.findFirst({
+      where: {
+        userId: session.user.id,
+        ...(requestedWorkspaceId ? { workspaceId: requestedWorkspaceId } : {}),
+      },
+      orderBy: { createdAt: "asc" },
+      select: { workspaceId: true, role: true, workspace: { select: { organizationId: true } } },
+    });
+    if (!membership) return errorResponse("FORBIDDEN", "Workspace membership required.", 403);
+
+    const principal: AuthenticatedPrincipal = {
+      userId: session.user.id,
+      organizationId: membership.workspace.organizationId,
+      workspaceId: membership.workspaceId,
+      role: membership.role,
+    };
+    const audit = new PrismaAuditLogWriter(client);
+
+    const data = await executeAuthorizedWorkspaceAction(
+      {
+        principal,
+        workspaceId: membership.workspaceId,
+        permission: "analytics.read",
+        action: "ai.diagnose.global_health",
+        resourceType: "ai_diagnostic",
+        requestId: requestId(request),
+        rateLimiter: globalAiLimiter,
+        rateLimitKey: `${membership.workspaceId}:${session.user.id}`,
+        execute: async () => {
+          const projects = await client.project.findMany({
+            where: { workspaceId: membership.workspaceId },
+            select: {
+              id: true,
+              name: true,
+              environment: true,
+              providerConnections: {
+                take: 1,
+                select: { provider: true, status: true },
+              },
+              securityFindings: {
+                where: { state: { in: ["open", "acknowledged"] } },
+                select: { severity: true },
+              },
+              metricSnapshots: {
+                where: { metricName: "security.score" },
+                orderBy: { capturedAt: "desc" },
+                take: 1,
+                select: { value: true },
+              },
+            },
+          });
+
+          return runAiDiagnostic({
+            mode: "global_health",
+            question,
+            workspaceProjects: projects.map((p) => ({
+              id: p.id,
+              name: p.name,
+              environment: p.environment,
+              provider: p.providerConnections[0]?.provider ?? "unassigned",
+              connectionStatus: p.providerConnections[0]?.status ?? "not_connected",
+              securityScore: p.metricSnapshots[0] ? Number(p.metricSnapshots[0].value) : null,
+              openFindings: p.securityFindings.length,
+              criticalFindings: p.securityFindings.filter((f) => f.severity === "critical").length,
+            })),
+          });
+        },
+      },
+      audit,
+    );
+
+    return Response.json({ data });
+  } catch (error) {
+    if (error instanceof AiDiagnosticSafetyError)
+      return errorResponse(error.code, error.message, 400);
+    if (error instanceof AuthConfigurationError)
+      return errorResponse(error.code, error.message, 503);
+    if (error instanceof AuthorizationError) {
+      return errorResponse("FORBIDDEN", "You do not have permission to run AI diagnostics.", 403);
+    }
+    if (error instanceof RateLimitError) return errorResponse(error.code, error.message, 429);
+    throw error;
+  } finally {
+    await database?.$disconnect();
+  }
+}
