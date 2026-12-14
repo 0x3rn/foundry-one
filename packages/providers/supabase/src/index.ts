@@ -22,6 +22,9 @@ import type {
   DatabaseTableStatistics,
   DatabaseTableDetails,
   DatabaseProvider,
+  FunctionsProvider,
+  LogsProvider,
+  MetricsProvider,
   DatabaseActiveActivity,
   DatabaseBackupMetadata,
   DatabaseConnectionSummary,
@@ -51,6 +54,11 @@ import {
 } from "@foundry/providers-core";
 import type { ProviderCapabilities } from "@foundry/types";
 import { SupabaseAuthService } from "./auth";
+import {
+  SupabaseFunctionsService,
+  SupabaseLogsService,
+  SupabaseMetricsService,
+} from "./observability";
 import { SupabaseSecurityService } from "./security";
 import { SupabaseStorageService } from "./storage";
 
@@ -2037,10 +2045,22 @@ export class SupabaseProvider implements BackendProvider {
       authService: auth,
       projectReference: projectReference(this.credentials.projectUrl),
     });
+    const obsContext = {
+      credentials: this.credentials,
+      client: this.client,
+      databaseClient: this.databaseClient,
+      projectReference: projectReference(this.credentials.projectUrl),
+    };
+    const functions: FunctionsProvider = new SupabaseFunctionsService(obsContext);
+    const logs: LogsProvider = new SupabaseLogsService(obsContext);
+    const metrics: MetricsProvider = new SupabaseMetricsService(obsContext);
     this.services = {
       auth,
       storage,
       security,
+      functions,
+      logs,
+      metrics,
       ...(database ? { database } : {}),
     };
   }
@@ -2084,6 +2104,9 @@ export class SupabaseProvider implements BackendProvider {
       sql: database.ok,
       auth: auth.ok,
       storage: storage.ok,
+      functions: metadata.ok,
+      logs: metadata.ok,
+      metrics: Boolean(database.ok || metadata.ok),
       security: Boolean(database.ok || storage.ok || auth.ok),
     };
 
@@ -2166,6 +2189,12 @@ export class SupabaseProvider implements BackendProvider {
 
 export { SupabaseStorageService, type SupabaseStorageServiceContext } from "./storage";
 export { SupabaseSecurityService, type SupabaseSecurityServiceContext } from "./security";
+export {
+  SupabaseFunctionsService,
+  SupabaseLogsService,
+  SupabaseMetricsService,
+  type SupabaseObservabilityContext,
+} from "./observability";
 
 export class SupabaseProviderFactory implements BackendProviderFactory {
   readonly name = "supabase" as const;

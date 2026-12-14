@@ -1,3 +1,11 @@
+export {
+  computeErrorSignature,
+  groupRecurringErrors,
+  redactLogEntry,
+  redactLogMessage,
+  redactSqlQueryPreview,
+} from "./diagnostics";
+
 export interface LogContext {
   readonly requestId?: string;
   readonly workspaceId?: string;

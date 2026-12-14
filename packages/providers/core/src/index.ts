@@ -2,6 +2,29 @@ import type { ProviderCapabilities, ProviderConnectionState, ProviderName } from
 import type { DatabaseOperationsSnapshot, DatabaseSchemaSnapshot } from "./relational-insights";
 
 import type {
+  FunctionDetailSummary,
+  LogQueryInput,
+  LogQueryResult,
+  ObservabilityCapabilities,
+  PerformanceSummary,
+} from "./observability";
+
+export {
+  type ErrorGroupEntry,
+  type FunctionDeploymentEntry,
+  type FunctionDetailSummary,
+  type LogQueryInput,
+  type LogQueryResult,
+  type LogServiceClass,
+  type LogSeverityLevel,
+  type NormalizedLogEntry,
+  type ObservabilityCapabilities,
+  type PerformanceSummary,
+  type SlowQueryEntry,
+  type TablePerformanceEntry,
+} from "./observability";
+
+import type {
   DatabaseExposureEntry,
   RlsPolicyMutationInput,
   RlsPolicyMutationResult,
@@ -665,9 +688,20 @@ export interface StorageAnalyticsSummary {
 export interface NormalizedFunction {
   readonly id: string;
   readonly name: string;
+  readonly slug?: string;
   readonly status: "active" | "failed" | "deploying" | "disabled";
   readonly runtime?: string;
+  readonly region?: string;
+  readonly version?: number;
+  readonly verifyJwt?: boolean;
+  readonly entrypointPath?: string;
+  readonly createdAt?: string;
   readonly updatedAt?: string;
+  readonly invocations24h?: number | null;
+  readonly errorCount24h?: number | null;
+  readonly errorRate?: number | null;
+  readonly avgLatencyMs?: number | null;
+  readonly p95LatencyMs?: number | null;
 }
 
 export interface NormalizedLog {
@@ -806,6 +840,8 @@ export interface StorageProvider {
 
 export interface FunctionsProvider {
   listFunctions(): Promise<readonly NormalizedFunction[]>;
+  getFunctionDetail?(functionId: string): Promise<FunctionDetailSummary>;
+  getObservabilityCapabilities?(): Promise<ObservabilityCapabilities>;
 }
 
 export interface LogsProvider {
@@ -813,6 +849,7 @@ export interface LogsProvider {
     readonly cursor?: string;
     readonly since?: string;
   }): Promise<ProviderPage<NormalizedLog>>;
+  queryLogs?(query?: LogQueryInput): Promise<LogQueryResult>;
 }
 
 export interface MetricsProvider {
@@ -820,6 +857,7 @@ export interface MetricsProvider {
     readonly names?: readonly string[];
     readonly since?: string;
   }): Promise<readonly NormalizedMetric[]>;
+  getPerformanceSummary?(): Promise<PerformanceSummary>;
 }
 
 export interface SecurityProvider {

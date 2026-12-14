@@ -5,6 +5,7 @@ import { capabilityIsAvailable, filterItems, paginateItems, type CapabilityKey }
 import { SupabaseConnectionWizard } from "@/components/supabase-connection-wizard";
 import { AuthManager } from "@/components/auth-manager";
 import { DatabaseExplorer } from "@/components/database-explorer";
+import { ObservabilityCenter } from "@/components/observability-center";
 import { SecurityCenter } from "@/components/security-center";
 import { StorageManager } from "@/components/storage-manager";
 import {
@@ -142,10 +143,16 @@ export function DashboardShell({
   const [renewalConnectionId, setRenewalConnectionId] = useState<string | undefined>();
   const [selectedProjectId, setSelectedProjectId] = useState(projectId);
   const [activeNav, setActiveNav] = useState<
-    "overview" | "database" | "authentication" | "storage" | "security"
+    | "overview"
+    | "database"
+    | "authentication"
+    | "storage"
+    | "functions"
+    | "observability"
+    | "security"
   >("overview");
   const [activeProjectSurface, setActiveProjectSurface] = useState<
-    "database" | "authentication" | "storage" | "security"
+    "database" | "authentication" | "storage" | "functions" | "observability" | "security"
   >("database");
 
   const summary = useMemo(() => buildControlCenterSummary(controlCenter), [controlCenter]);
@@ -302,9 +309,19 @@ export function DashboardShell({
                     capabilities.storage ||
                     capabilities.authentication,
                   );
+                const obsReady =
+                  (item.key === "functions" || item.key === "observability") &&
+                  Boolean(
+                    capabilities.functions ||
+                    capabilities.observability ||
+                    capabilities.logs ||
+                    capabilities.metrics ||
+                    capabilities.database,
+                  );
                 const isUnsupported =
                   item.capability &&
                   !securityReady &&
+                  !obsReady &&
                   !capabilityIsAvailable(capabilities, item.capability);
                 const isActive = item.key === activeNav;
                 return (
@@ -327,6 +344,12 @@ export function DashboardShell({
                       } else if (item.key === "storage") {
                         setActiveNav("storage");
                         setActiveProjectSurface("storage");
+                      } else if (item.key === "functions") {
+                        setActiveNav("functions");
+                        setActiveProjectSurface("functions");
+                      } else if (item.key === "observability") {
+                        setActiveNav("observability");
+                        setActiveProjectSurface("observability");
                       } else if (item.key === "security") {
                         setActiveNav("security");
                         setActiveProjectSurface("security");
@@ -820,6 +843,15 @@ export function DashboardShell({
                 );
                 const authAvailable = Boolean(capabilities.authentication || capabilities.auth);
                 const storageAvailable = Boolean(capabilities.storage);
+                const functionsAvailable = Boolean(
+                  capabilities.functions || capabilities.logs || capabilities.metrics,
+                );
+                const observabilityAvailable = Boolean(
+                  capabilities.observability ||
+                  capabilities.logs ||
+                  capabilities.metrics ||
+                  databaseAvailable,
+                );
                 const securityAvailable = Boolean(
                   capabilities.security || databaseAvailable || authAvailable || storageAvailable,
                 );
@@ -827,17 +859,26 @@ export function DashboardShell({
                   database: databaseAvailable,
                   authentication: authAvailable,
                   storage: storageAvailable,
+                  functions: functionsAvailable,
+                  observability: observabilityAvailable,
                   security: securityAvailable,
                 };
-                const effectiveSurface: "database" | "authentication" | "storage" | "security" =
-                  surfaceAvailability[activeProjectSurface]
-                    ? activeProjectSurface
-                    : databaseAvailable
-                      ? "database"
-                      : authAvailable
-                        ? "authentication"
-                        : storageAvailable
-                          ? "storage"
+                const effectiveSurface:
+                  | "database"
+                  | "authentication"
+                  | "storage"
+                  | "functions"
+                  | "observability"
+                  | "security" = surfaceAvailability[activeProjectSurface]
+                  ? activeProjectSurface
+                  : databaseAvailable
+                    ? "database"
+                    : authAvailable
+                      ? "authentication"
+                      : storageAvailable
+                        ? "storage"
+                        : observabilityAvailable
+                          ? "observability"
                           : securityAvailable
                             ? "security"
                             : activeProjectSurface;
@@ -891,6 +932,32 @@ export function DashboardShell({
                       <button
                         type="button"
                         role="tab"
+                        aria-selected={effectiveSurface === "functions"}
+                        disabled={!functionsAvailable}
+                        className={effectiveSurface === "functions" ? "is-active" : ""}
+                        onClick={() => {
+                          setActiveProjectSurface("functions");
+                          setActiveNav("functions");
+                        }}
+                      >
+                        Functions
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={effectiveSurface === "observability"}
+                        disabled={!observabilityAvailable}
+                        className={effectiveSurface === "observability" ? "is-active" : ""}
+                        onClick={() => {
+                          setActiveProjectSurface("observability");
+                          setActiveNav("observability");
+                        }}
+                      >
+                        Observability
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
                         aria-selected={effectiveSurface === "security"}
                         disabled={!securityAvailable}
                         className={effectiveSurface === "security" ? "is-active" : ""}
@@ -925,6 +992,19 @@ export function DashboardShell({
                         <div className="foundry-database-empty foundry-database-empty-inset">
                           Storage management is unavailable until provider storage access is
                           checked.
+                        </div>
+                      )
+                    ) : effectiveSurface === "functions" || effectiveSurface === "observability" ? (
+                      observabilityAvailable || functionsAvailable ? (
+                        <ObservabilityCenter
+                          key={`${selectedProject.id}-${effectiveSurface}`}
+                          projectId={selectedProject.id}
+                          projectName={selectedProject.name}
+                          initialTab={effectiveSurface === "functions" ? "functions" : "logs"}
+                        />
+                      ) : (
+                        <div className="foundry-database-empty foundry-database-empty-inset">
+                          Observability is unavailable until provider telemetry access is checked.
                         </div>
                       )
                     ) : effectiveSurface === "security" ? (
@@ -981,6 +1061,9 @@ export function DashboardShell({
                       } else if (card.capability === "storage") {
                         setActiveProjectSurface("storage");
                         setActiveNav("storage");
+                      } else if (card.capability === "functions") {
+                        setActiveProjectSurface("functions");
+                        setActiveNav("functions");
                       }
                     }}
                   >
