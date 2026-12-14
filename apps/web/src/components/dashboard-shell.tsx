@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { capabilityIsAvailable, filterItems, paginateItems, type CapabilityKey } from "@foundry/ui";
 import { SupabaseConnectionWizard } from "@/components/supabase-connection-wizard";
 import { AuthManager } from "@/components/auth-manager";
+import { AnalyticsCenter } from "@/components/analytics-center";
 import { DatabaseExplorer } from "@/components/database-explorer";
 import { ObservabilityCenter } from "@/components/observability-center";
 import { SecurityCenter } from "@/components/security-center";
@@ -150,6 +151,7 @@ export function DashboardShell({
     | "functions"
     | "observability"
     | "security"
+    | "analytics"
   >("overview");
   const [activeProjectSurface, setActiveProjectSurface] = useState<
     "database" | "authentication" | "storage" | "functions" | "observability" | "security"
@@ -318,10 +320,14 @@ export function DashboardShell({
                     capabilities.metrics ||
                     capabilities.database,
                   );
+                const analyticsReady =
+                  item.key === "analytics" &&
+                  Boolean(capabilities.analytics || summary.totalProjects > 0);
                 const isUnsupported =
                   item.capability &&
                   !securityReady &&
                   !obsReady &&
+                  !analyticsReady &&
                   !capabilityIsAvailable(capabilities, item.capability);
                 const isActive = item.key === activeNav;
                 return (
@@ -353,6 +359,8 @@ export function DashboardShell({
                       } else if (item.key === "security") {
                         setActiveNav("security");
                         setActiveProjectSurface("security");
+                      } else if (item.key === "analytics") {
+                        setActiveNav("analytics");
                       }
                       setIsNavOpen(false);
                     }}
@@ -445,6 +453,17 @@ export function DashboardShell({
         </header>
 
         <div className="foundry-content">
+          {activeNav === "analytics" ? (
+            <section className="foundry-panel" aria-label="Workspace analytics">
+              <AnalyticsCenter
+                workspaceId={workspaceId}
+                onSelectProject={(id) => {
+                  setSelectedProjectId(id);
+                  setActiveNav("overview");
+                }}
+              />
+            </section>
+          ) : null}
           <section className="foundry-page-heading">
             <div>
               <p className="foundry-overline">Control center / workspace overview</p>

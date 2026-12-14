@@ -5,6 +5,8 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "dependencies": {
+    "@foundry/analytics": "0.1.0",
+    "@foundry/jobs": "0.1.0",
     "@foundry/observability": "0.1.0",
     "@foundry/providers-core": "0.1.0",
     "@foundry/security": "0.1.0",

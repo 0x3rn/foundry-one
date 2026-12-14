@@ -2,6 +2,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "@prisma/client";
 
 export { Prisma, PrismaClient };
+export { PrismaAnalyticsStore } from "./analytics-store";
 export { PrismaAuditLogWriter } from "./audit-log-writer";
 export {
   PrismaConfirmationChallengeStore,
