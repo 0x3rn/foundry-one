@@ -7,6 +7,7 @@ interface SupabaseConnectionWizardProps {
   readonly workspaceId?: string;
   readonly projectId?: string;
   readonly connectionId?: string;
+  readonly onSelectProvider?: (provider: "supabase" | "firebase") => void;
   readonly onClose: () => void;
 }
 
@@ -14,6 +15,7 @@ export function SupabaseConnectionWizard({
   workspaceId,
   projectId,
   connectionId,
+  onSelectProvider,
   onClose,
 }: SupabaseConnectionWizardProps) {
   const router = useRouter();
@@ -115,6 +117,16 @@ export function SupabaseConnectionWizard({
         </div>
 
         <form className="foundry-wizard-form" onSubmit={handleSubmit}>
+          {!connectionId && onSelectProvider ? (
+            <div className="foundry-filter-pills" role="group" aria-label="Backend provider">
+              <button className="is-selected" type="button">
+                Supabase
+              </button>
+              <button type="button" onClick={() => onSelectProvider("firebase")}>
+                Firebase
+              </button>
+            </div>
+          ) : null}
           {!projectId ? (
             <label>
               Project name

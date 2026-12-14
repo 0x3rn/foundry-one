@@ -21,6 +21,7 @@
     "@foundry/jobs": "0.1.0",
     "@foundry/observability": "0.1.0",
     "@foundry/providers-core": "0.1.0",
+    "@foundry/providers-firebase": "0.1.0",
     "@foundry/providers-supabase": "0.1.0",
     "@foundry/security": "0.1.0",
     "@foundry/ui": "0.1.0",

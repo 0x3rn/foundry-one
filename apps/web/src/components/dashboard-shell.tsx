@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { capabilityIsAvailable, filterItems, paginateItems, type CapabilityKey } from "@foundry/ui";
 import { SupabaseConnectionWizard } from "@/components/supabase-connection-wizard";
+import { FirebaseConnectionWizard } from "@/components/firebase-connection-wizard";
 import { AuthManager } from "@/components/auth-manager";
 import { AlertsCenter } from "@/components/alerts-center";
 import { AnalyticsCenter } from "@/components/analytics-center";
@@ -143,6 +144,7 @@ export function DashboardShell({
   const [projectPage, setProjectPage] = useState(1);
   const [projectFilter, setProjectFilter] = useState<"all" | "ready">("all");
   const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const [wizardProvider, setWizardProvider] = useState<"supabase" | "firebase">("supabase");
   const [renewalConnectionId, setRenewalConnectionId] = useState<string | undefined>();
   const [selectedProjectId, setSelectedProjectId] = useState(projectId);
   const [activeNav, setActiveNav] = useState<
@@ -1271,15 +1273,32 @@ export function DashboardShell({
         </div>
       ) : null}
       {isWizardOpen ? (
-        <SupabaseConnectionWizard
-          workspaceId={workspaceId}
-          projectId={renewalConnectionId ? selectedProject?.id : projectId}
-          connectionId={renewalConnectionId}
-          onClose={() => {
-            setIsWizardOpen(false);
-            setRenewalConnectionId(undefined);
-          }}
-        />
+        (renewalConnectionId
+          ? (selectedProject?.connections.find((item) => item.id === renewalConnectionId)
+              ?.provider ?? wizardProvider)
+          : wizardProvider) === "firebase" ? (
+          <FirebaseConnectionWizard
+            workspaceId={workspaceId}
+            projectId={renewalConnectionId ? selectedProject?.id : projectId}
+            connectionId={renewalConnectionId}
+            onSelectProvider={setWizardProvider}
+            onClose={() => {
+              setIsWizardOpen(false);
+              setRenewalConnectionId(undefined);
+            }}
+          />
+        ) : (
+          <SupabaseConnectionWizard
+            workspaceId={workspaceId}
+            projectId={renewalConnectionId ? selectedProject?.id : projectId}
+            connectionId={renewalConnectionId}
+            onSelectProvider={setWizardProvider}
+            onClose={() => {
+              setIsWizardOpen(false);
+              setRenewalConnectionId(undefined);
+            }}
+          />
+        )
       ) : null}
     </div>
   );

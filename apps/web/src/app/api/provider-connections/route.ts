@@ -17,22 +17,37 @@ import {
   AuthorizationError,
   WorkspaceScopeError,
 } from "@foundry/security";
-import { createSupabaseProvider, SupabaseCredentialError } from "@foundry/providers-supabase";
+import {
+  FirebaseCredentialError,
+  parseFirebaseCredentials,
+  serializeFirebaseCredentials,
+} from "@foundry/providers-firebase";
+import { SupabaseCredentialError } from "@foundry/providers-supabase";
+import type { ProviderName } from "@foundry/types";
+import { createProviderFromConnection } from "@/lib/provider-factory";
 
 const connectionRateLimiter = new FixedWindowRateLimiter(10, 60_000);
 
-interface SupabaseConnectionRequest {
-  readonly workspaceId: string;
-  readonly projectId?: string;
-  readonly connectionId?: string;
-  readonly projectName?: string;
-  readonly name: string;
-  readonly projectUrl: string;
-  readonly serviceRoleKey: string;
-  readonly managementApiToken?: string;
-  readonly managementApiTokenExpiresAt?: string;
-  readonly databaseUrl?: string;
-}
+type ProviderConnectionRequest =
+  | {
+      readonly provider: "supabase";
+      readonly workspaceId: string;
+      readonly projectId?: string;
+      readonly connectionId?: string;
+      readonly projectName?: string;
+      readonly name: string;
+      readonly credentials: Readonly<Record<string, string>>;
+      readonly managementApiTokenExpiresAt?: string;
+    }
+  | {
+      readonly provider: "firebase";
+      readonly workspaceId: string;
+      readonly projectId?: string;
+      readonly connectionId?: string;
+      readonly projectName?: string;
+      readonly name: string;
+      readonly credentials: Readonly<Record<string, string>>;
+    };
 
 function errorResponse(code: string, message: string, status: number): Response {
   return Response.json({ error: { code, message } }, { status });
@@ -43,16 +58,25 @@ function requestId(request: Request): string {
   return supplied && supplied.length <= 128 ? supplied : randomUUID();
 }
 
-function parseBody(value: unknown): SupabaseConnectionRequest {
+function parseBody(value: unknown): ProviderConnectionRequest {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new SupabaseCredentialError("Connection input must be a JSON object.");
   }
 
   const body = value as Record<string, unknown>;
-  const requiredFields = ["workspaceId", "name", "projectUrl", "serviceRoleKey"] as const;
-  for (const field of requiredFields) {
+  const providerValue = body.provider === undefined ? "supabase" : body.provider;
+  if (providerValue !== "supabase" && providerValue !== "firebase") {
+    throw new SupabaseCredentialError("provider must be 'supabase' or 'firebase'.");
+  }
+  const provider: ProviderName = providerValue;
+
+  const baseFields = ["workspaceId", "name"] as const;
+  for (const field of baseFields) {
     if (typeof body[field] !== "string" || !body[field].trim()) {
-      throw new SupabaseCredentialError(`${field} is required.`);
+      const errorMessage = `${field} is required.`;
+      throw provider === "firebase"
+        ? new FirebaseCredentialError(errorMessage)
+        : new SupabaseCredentialError(errorMessage);
     }
   }
   if (
@@ -61,17 +85,47 @@ function parseBody(value: unknown): SupabaseConnectionRequest {
     (body.projectName !== undefined && typeof body.projectName !== "string") ||
     (!body.projectId && typeof body.projectName !== "string")
   ) {
-    throw new SupabaseCredentialError(
-      "Provide an existing projectId or a projectName for a new project.",
-    );
+    const errorMessage = "Provide an existing projectId or a projectName for a new project.";
+    throw provider === "firebase"
+      ? new FirebaseCredentialError(errorMessage)
+      : new SupabaseCredentialError(errorMessage);
   }
 
   const projectId = typeof body.projectId === "string" ? body.projectId.trim() : undefined;
   const projectName = typeof body.projectName === "string" ? body.projectName.trim() : undefined;
   if (!projectId && !projectName) {
-    throw new SupabaseCredentialError(
-      "Provide an existing projectId or a projectName for a new project.",
-    );
+    const errorMessage = "Provide an existing projectId or a projectName for a new project.";
+    throw provider === "firebase"
+      ? new FirebaseCredentialError(errorMessage)
+      : new SupabaseCredentialError(errorMessage);
+  }
+
+  const connectionId =
+    typeof body.connectionId === "string" && body.connectionId.trim()
+      ? body.connectionId.trim()
+      : undefined;
+
+  if (provider === "firebase") {
+    const firebaseInput: Record<string, unknown> = { ...body };
+    if (body.firebaseProjectId || body.serviceAccountJson) {
+      delete firebaseInput.projectId;
+    }
+    const parsedFirebase = parseFirebaseCredentials(firebaseInput);
+    return {
+      provider: "firebase",
+      workspaceId: (body.workspaceId as string).trim(),
+      ...(projectId ? { projectId } : {}),
+      ...(connectionId ? { connectionId } : {}),
+      ...(projectName ? { projectName } : {}),
+      name: (body.name as string).trim(),
+      credentials: serializeFirebaseCredentials(parsedFirebase),
+    };
+  }
+
+  for (const field of ["projectUrl", "serviceRoleKey"] as const) {
+    if (typeof body[field] !== "string" || !body[field].trim()) {
+      throw new SupabaseCredentialError(`${field} is required.`);
+    }
   }
 
   for (const field of [
@@ -95,7 +149,7 @@ function parseBody(value: unknown): SupabaseConnectionRequest {
       "Set the management API token expiry so Foundry can warn you before it expires.",
     );
   }
-  if (expiryInput && !managementApiToken && !body.connectionId) {
+  if (expiryInput && !managementApiToken && !connectionId) {
     throw new SupabaseCredentialError(
       "The management API token expiry can only be set when a management token is provided.",
     );
@@ -111,18 +165,21 @@ function parseBody(value: unknown): SupabaseConnectionRequest {
   }
 
   return {
-    workspaceId: body.workspaceId as string,
+    provider: "supabase",
+    workspaceId: (body.workspaceId as string).trim(),
     ...(projectId ? { projectId } : {}),
-    ...(typeof body.connectionId === "string" && body.connectionId.trim()
-      ? { connectionId: body.connectionId.trim() }
-      : {}),
+    ...(connectionId ? { connectionId } : {}),
     ...(projectName ? { projectName } : {}),
-    name: body.name as string,
-    projectUrl: body.projectUrl as string,
-    serviceRoleKey: body.serviceRoleKey as string,
-    ...(managementApiToken ? { managementApiToken } : {}),
+    name: (body.name as string).trim(),
+    credentials: {
+      projectUrl: body.projectUrl as string,
+      serviceRoleKey: body.serviceRoleKey as string,
+      ...(managementApiToken ? { managementApiToken } : {}),
+      ...(typeof body.databaseUrl === "string" && body.databaseUrl.trim()
+        ? { databaseUrl: body.databaseUrl.trim() }
+        : {}),
+    },
     ...(expiryInput ? { managementApiTokenExpiresAt: new Date(expiryInput).toISOString() } : {}),
-    databaseUrl: body.databaseUrl as string | undefined,
   };
 }
 
@@ -240,51 +297,33 @@ export async function POST(request: Request): Promise<Response> {
         projectId,
         permission: "credentials.manage",
         action: "provider.connection.create",
-        provider: "supabase",
+        provider: input.provider,
         resourceType: "provider_connection",
         requestId: actionRequestId,
         rateLimiter: connectionRateLimiter,
         rateLimitKey: `${input.workspaceId}:${session.user.id}`,
         execute: async () => {
+          const expiresAt =
+            input.provider === "supabase" ? input.managementApiTokenExpiresAt : undefined;
           if (input.connectionId) {
             const updated = await service.update(input.connectionId, {
               name: input.name,
-              credentials: {
-                projectUrl: input.projectUrl,
-                serviceRoleKey: input.serviceRoleKey,
-                ...(input.managementApiToken
-                  ? { managementApiToken: input.managementApiToken }
-                  : {}),
-                ...(input.databaseUrl ? { databaseUrl: input.databaseUrl } : {}),
-              },
-              ...(input.managementApiTokenExpiresAt
-                ? { managementApiTokenExpiresAt: input.managementApiTokenExpiresAt }
-                : {}),
+              credentials: input.credentials,
+              ...(expiresAt ? { managementApiTokenExpiresAt: expiresAt } : {}),
             });
 
-            return service.checkConnection(updated.id, async ({ credentials }) =>
-              createSupabaseProvider(credentials),
-            );
+            return service.checkConnection(updated.id, createProviderFromConnection);
           }
 
           const created = await service.create({
             projectId,
             name: input.name,
-            provider: "supabase",
-            credentials: {
-              projectUrl: input.projectUrl,
-              serviceRoleKey: input.serviceRoleKey,
-              ...(input.managementApiToken ? { managementApiToken: input.managementApiToken } : {}),
-              ...(input.databaseUrl ? { databaseUrl: input.databaseUrl } : {}),
-            },
-            ...(input.managementApiTokenExpiresAt
-              ? { managementApiTokenExpiresAt: input.managementApiTokenExpiresAt }
-              : {}),
+            provider: input.provider,
+            credentials: input.credentials,
+            ...(expiresAt ? { managementApiTokenExpiresAt: expiresAt } : {}),
           });
 
-          return service.checkConnection(created.id, async ({ credentials }) =>
-            createSupabaseProvider(credentials),
-          );
+          return service.checkConnection(created.id, createProviderFromConnection);
         },
       },
       scopeResolver,
@@ -296,7 +335,7 @@ export async function POST(request: Request): Promise<Response> {
     if (error instanceof AuthConfigurationError) {
       return errorResponse(error.code, error.message, 503);
     }
-    if (error instanceof SupabaseCredentialError) {
+    if (error instanceof SupabaseCredentialError || error instanceof FirebaseCredentialError) {
       return errorResponse(error.code, error.message, 400);
     }
     if (error instanceof VaultError) {
