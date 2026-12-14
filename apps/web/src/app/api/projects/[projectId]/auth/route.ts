@@ -17,7 +17,9 @@ import {
   type AuthProvider,
   type AuthUserListResult,
 } from "@foundry/providers-core";
-import { createSupabaseProvider, SupabaseCredentialError } from "@foundry/providers-supabase";
+import { FirebaseCredentialError } from "@foundry/providers-firebase";
+import { SupabaseCredentialError } from "@foundry/providers-supabase";
+import { createProviderFromConnection } from "@/lib/provider-factory";
 import {
   AuthorizationError,
   executeAuthorizedProjectAction,
@@ -216,10 +218,9 @@ export async function GET(
           },
         },
         providerConnections: {
-          where: { provider: "supabase" },
           orderBy: { createdAt: "asc" },
           take: 1,
-          select: { id: true },
+          select: { id: true, provider: true },
         },
         metricSnapshots: {
           where: {
@@ -247,7 +248,7 @@ export async function GET(
     if (!membership || !connection) {
       return errorResponse(
         "AUTH_UNAVAILABLE",
-        "Connect a Supabase project before managing authentication.",
+        "Connect a backend project before managing authentication.",
         409,
       );
     }
@@ -279,7 +280,7 @@ export async function GET(
         projectId: project.id,
         permission: "auth.read",
         action: `auth.${parsed.resource}.read`,
-        provider: "supabase",
+        provider: connection.provider,
         resourceType: "auth",
         ...(parsed.userId ? { resourceId: parsed.userId } : {}),
         requestId: requestId(request),
@@ -287,14 +288,24 @@ export async function GET(
         rateLimitKey: `${project.workspaceId}:${session.user.id}`,
         execute: async () => {
           const credentials = vault.decrypt(storedConnection.credential);
-          const provider = createSupabaseProvider(credentials);
+          const provider = await createProviderFromConnection({
+            provider: storedConnection.provider,
+            credentials,
+          });
           lifecycle = new ProviderLifecycle(provider);
           const connectionState = await lifecycle.connect();
-          if (connectionState.state === "disconnected") {
+          if (
+            connectionState.state === "disconnected" ||
+            connectionState.state === "credentials_expired"
+          ) {
             throw new ProviderError(
               "provider_unavailable",
-              "The connected Supabase project is currently unavailable.",
-              { provider: "supabase", operation: `auth.${parsed.resource}.read`, retryable: true },
+              `The connected ${storedConnection.provider} project is currently unavailable.`,
+              {
+                provider: storedConnection.provider,
+                operation: `auth.${parsed.resource}.read`,
+                retryable: true,
+              },
             );
           }
 
@@ -304,7 +315,7 @@ export async function GET(
             throw new ProviderError(
               "capability_unsupported",
               "Authentication management is unavailable for this connection.",
-              { provider: "supabase", operation: `auth.${parsed.resource}.read` },
+              { provider: storedConnection.provider, operation: `auth.${parsed.resource}.read` },
             );
           }
 
@@ -320,7 +331,7 @@ export async function GET(
               throw new ProviderError(
                 "capability_unsupported",
                 "User inspection is unsupported by this provider.",
-                { provider: "supabase", operation: "auth.user.read" },
+                { provider: storedConnection.provider, operation: "auth.user.read" },
               );
             }
             return service.getUser(parsed.userId as string);
@@ -329,7 +340,7 @@ export async function GET(
           if (parsed.resource === "config") {
             if (!service.getAuthConfig) {
               return {
-                provider: "supabase",
+                provider: storedConnection.provider,
                 status: "unsupported",
                 reason: "Auth provider configuration inspection is unsupported by this adapter.",
                 providers: [],
@@ -363,7 +374,7 @@ export async function GET(
           const config: AuthConfigSummary = service.getAuthConfig
             ? await service.getAuthConfig()
             : {
-                provider: "supabase",
+                provider: storedConnection.provider,
                 status: "unsupported",
                 reason: "Provider configuration is unsupported.",
                 providers: [],
@@ -382,7 +393,7 @@ export async function GET(
               id: project.id,
               name: project.name,
               environment: project.environment.toLowerCase(),
-              provider: "supabase",
+              provider: storedConnection.provider,
               actorRole: membership.role,
             },
             capabilities: authCapabilities,
@@ -402,7 +413,11 @@ export async function GET(
     if (error instanceof AuthConfigurationError) {
       return errorResponse(error.code, error.message, 503);
     }
-    if (error instanceof AuthRequestValidationError || error instanceof SupabaseCredentialError) {
+    if (
+      error instanceof AuthRequestValidationError ||
+      error instanceof SupabaseCredentialError ||
+      error instanceof FirebaseCredentialError
+    ) {
       return errorResponse(error.code, error.message, 400);
     }
     if (error instanceof VaultError) {
@@ -480,10 +495,9 @@ export async function POST(
           },
         },
         providerConnections: {
-          where: { provider: "supabase" },
           orderBy: { createdAt: "asc" },
           take: 1,
-          select: { id: true },
+          select: { id: true, provider: true },
         },
       },
     });
@@ -494,7 +508,7 @@ export async function POST(
     if (!membership || !connection) {
       return errorResponse(
         "AUTH_UNAVAILABLE",
-        "Connect a Supabase project before managing authentication.",
+        "Connect a backend project before managing authentication.",
         409,
       );
     }
@@ -543,7 +557,7 @@ export async function POST(
               },
             }
           : {}),
-        provider: "supabase",
+        provider: storedConnection.provider,
         resourceType: "auth_user",
         ...(input.userId ? { resourceId: input.userId } : {}),
         requestId: requestId(request),
@@ -552,14 +566,20 @@ export async function POST(
         metadata: scrubAuthAuditMetadata(input),
         execute: async () => {
           const credentials = vault.decrypt(storedConnection.credential);
-          const provider = createSupabaseProvider(credentials);
+          const provider = await createProviderFromConnection({
+            provider: storedConnection.provider,
+            credentials,
+          });
           lifecycle = new ProviderLifecycle(provider);
           const connectionState = await lifecycle.connect();
-          if (connectionState.state === "disconnected") {
+          if (
+            connectionState.state === "disconnected" ||
+            connectionState.state === "credentials_expired"
+          ) {
             throw new ProviderError(
               "provider_unavailable",
-              "The connected Supabase project is currently unavailable.",
-              { provider: "supabase", operation: action, retryable: true },
+              `The connected ${storedConnection.provider} project is currently unavailable.`,
+              { provider: storedConnection.provider, operation: action, retryable: true },
             );
           }
 
@@ -569,7 +589,7 @@ export async function POST(
             throw new ProviderError(
               "capability_unsupported",
               "Authentication management is unavailable for this connection.",
-              { provider: "supabase", operation: action },
+              { provider: storedConnection.provider, operation: action },
             );
           }
 
@@ -752,7 +772,11 @@ export async function POST(
     if (error instanceof AuthConfigurationError) {
       return errorResponse(error.code, error.message, 503);
     }
-    if (error instanceof AuthRequestValidationError || error instanceof SupabaseCredentialError) {
+    if (
+      error instanceof AuthRequestValidationError ||
+      error instanceof SupabaseCredentialError ||
+      error instanceof FirebaseCredentialError
+    ) {
       return errorResponse(error.code, error.message, 400);
     }
     if (error instanceof VaultError) {

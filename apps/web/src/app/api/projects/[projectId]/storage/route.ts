@@ -19,7 +19,10 @@ import {
   type StorageObjectDownloadResult,
   type StorageProvider,
 } from "@foundry/providers-core";
-import { createSupabaseProvider, SupabaseCredentialError } from "@foundry/providers-supabase";
+import { FirebaseCredentialError } from "@foundry/providers-firebase";
+import { SupabaseCredentialError } from "@foundry/providers-supabase";
+import type { ProviderName } from "@foundry/types";
+import { createProviderFromConnection } from "@/lib/provider-factory";
 import {
   AuthorizationError,
   executeAuthorizedProjectAction,
@@ -165,9 +168,13 @@ function sanitizeAttachmentFilename(path: string): string {
   return leaf.replace(/[\r\n"\\/]/g, "_");
 }
 
-function unsupportedCapability(operation: string, message: string): never {
+function unsupportedCapability(
+  operation: string,
+  message: string,
+  provider: ProviderName = "supabase",
+): never {
   throw new ProviderError("capability_unsupported", message, {
-    provider: "supabase",
+    provider,
     operation,
   });
 }
@@ -176,7 +183,11 @@ function handleStorageRouteError(error: unknown, forbiddenMessage: string): Resp
   if (error instanceof AuthConfigurationError) {
     return errorResponse(error.code, error.message, 503);
   }
-  if (error instanceof StorageRequestValidationError || error instanceof SupabaseCredentialError) {
+  if (
+    error instanceof StorageRequestValidationError ||
+    error instanceof SupabaseCredentialError ||
+    error instanceof FirebaseCredentialError
+  ) {
     return errorResponse(error.code, error.message, 400);
   }
   if (error instanceof VaultError) {
@@ -243,10 +254,9 @@ async function resolveProjectStorageContext(request: Request, projectId: string)
         },
       },
       providerConnections: {
-        where: { provider: "supabase" },
         orderBy: { createdAt: "asc" },
         take: 1,
-        select: { id: true },
+        select: { id: true, provider: true },
       },
       metricSnapshots: {
         where: {
@@ -281,7 +291,7 @@ async function resolveProjectStorageContext(request: Request, projectId: string)
       database: client,
       error: errorResponse(
         "STORAGE_UNAVAILABLE",
-        "Connect a Supabase project before managing storage.",
+        "Connect a backend project before managing storage.",
         409,
       ),
     } as const;
@@ -319,6 +329,7 @@ async function resolveProjectStorageContext(request: Request, projectId: string)
 }
 
 async function connectStorageProvider(
+  providerName: ProviderName,
   encryptedCredential: Awaited<
     ReturnType<PrismaProviderConnectionStore["findById"]>
   > extends infer R
@@ -330,15 +341,15 @@ async function connectStorageProvider(
 ): Promise<{ readonly lifecycle: ProviderLifecycle; readonly service: StorageProvider }> {
   const vault = new CredentialVault(createKeyringFromEnvironment());
   const credentials = vault.decrypt(encryptedCredential);
-  const provider = createSupabaseProvider(credentials);
+  const provider = await createProviderFromConnection({ provider: providerName, credentials });
   const lifecycle = new ProviderLifecycle(provider);
   const connectionState = await lifecycle.connect();
-  if (connectionState.state === "disconnected") {
+  if (connectionState.state === "disconnected" || connectionState.state === "credentials_expired") {
     await lifecycle.close();
     throw new ProviderError(
       "provider_unavailable",
-      "The connected Supabase project is currently unavailable.",
-      { provider: "supabase", operation, retryable: true },
+      `The connected ${providerName} project is currently unavailable.`,
+      { provider: providerName, operation, retryable: true },
     );
   }
 
@@ -349,7 +360,7 @@ async function connectStorageProvider(
     throw new ProviderError(
       "capability_unsupported",
       "Storage management is unavailable for this connection.",
-      { provider: "supabase", operation },
+      { provider: providerName, operation },
     );
   }
 
@@ -382,7 +393,7 @@ export async function GET(
         projectId: project.id,
         permission: "storage.read",
         action: `storage.${parsed.resource}.read`,
-        provider: "supabase",
+        provider: storedConnection.provider,
         resourceType: "storage",
         ...(parsed.bucket
           ? { resourceId: parsed.path ? `${parsed.bucket}/${parsed.path}` : parsed.bucket }
@@ -392,6 +403,7 @@ export async function GET(
         rateLimitKey: `${project.workspaceId}:${resolved.session.user.id}`,
         execute: async () => {
           const connected = await connectStorageProvider(
+            storedConnection.provider,
             storedConnection.credential,
             `storage.${parsed.resource}.read`,
           );
@@ -519,7 +531,7 @@ export async function GET(
               id: project.id,
               name: project.name,
               environment: project.environment.toLowerCase(),
-              provider: "supabase",
+              provider: storedConnection.provider,
               actorRole: membership.role,
             },
             capabilities: storageCapabilities,
@@ -624,7 +636,7 @@ export async function POST(
               providedConfirmation: expectedConfirmation,
             }
           : {}),
-        provider: "supabase",
+        provider: storedConnection.provider,
         resourceType: input.operation.includes("bucket") ? "storage_bucket" : "storage_object",
         resourceId: targetResourceId,
         requestId: requestId(request),
@@ -632,7 +644,11 @@ export async function POST(
         rateLimitKey: `${project.workspaceId}:${session.user.id}`,
         metadata: scrubStorageAuditMetadata(input),
         execute: async () => {
-          const connected = await connectStorageProvider(storedConnection.credential, action);
+          const connected = await connectStorageProvider(
+            storedConnection.provider,
+            storedConnection.credential,
+            action,
+          );
           lifecycle = connected.lifecycle;
           const service = connected.service;
 

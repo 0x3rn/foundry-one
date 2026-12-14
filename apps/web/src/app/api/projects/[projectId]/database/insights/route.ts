@@ -76,10 +76,9 @@ export async function GET(
           },
         },
         providerConnections: {
-          where: { provider: "supabase" },
           orderBy: { createdAt: "asc" },
           take: 1,
-          select: { id: true },
+          select: { id: true, provider: true },
         },
       },
     });
@@ -89,8 +88,15 @@ export async function GET(
     if (!membership || !connection) {
       return errorResponse(
         "DATABASE_UNAVAILABLE",
-        "Connect a Supabase database before inspecting database insights.",
+        "Connect a relational database before inspecting database insights.",
         409,
+      );
+    }
+    if (connection.provider !== "supabase") {
+      return errorResponse(
+        "UNSUPPORTED_CAPABILITY",
+        "Relational schema & PG operations insights are unsupported on Firebase connections.",
+        422,
       );
     }
 
@@ -402,10 +408,9 @@ export async function POST(
           },
         },
         providerConnections: {
-          where: { provider: "supabase" },
           orderBy: { createdAt: "asc" },
           take: 1,
-          select: { id: true },
+          select: { id: true, provider: true },
         },
       },
     });
@@ -415,8 +420,15 @@ export async function POST(
     if (!membership || !connection) {
       return errorResponse(
         "DATABASE_UNAVAILABLE",
-        "Connect a Supabase database before managing schema snapshots.",
+        "Connect a relational database before managing schema snapshots.",
         409,
+      );
+    }
+    if (connection.provider !== "supabase") {
+      return errorResponse(
+        "UNSUPPORTED_CAPABILITY",
+        "Relational schema snapshots are unsupported on Firebase connections.",
+        422,
       );
     }
 

@@ -393,10 +393,9 @@ export async function GET(
           },
         },
         providerConnections: {
-          where: { provider: "supabase" },
           orderBy: { createdAt: "asc" },
           take: 1,
-          select: { id: true },
+          select: { id: true, provider: true },
         },
       },
     });
@@ -406,8 +405,15 @@ export async function GET(
     if (!membership || !connection) {
       return errorResponse(
         "DATABASE_UNAVAILABLE",
-        "Connect a Supabase database before browsing it.",
+        "Connect a relational database before browsing tables.",
         409,
+      );
+    }
+    if (connection.provider !== "supabase") {
+      return errorResponse(
+        "UNSUPPORTED_CAPABILITY",
+        "Relational tables and SQL explorer are unsupported on Firebase connections. Use Firestore or Realtime Database instead.",
+        422,
       );
     }
 
@@ -638,10 +644,9 @@ export async function POST(
           },
         },
         providerConnections: {
-          where: { provider: "supabase" },
           orderBy: { createdAt: "asc" },
           take: 1,
-          select: { id: true },
+          select: { id: true, provider: true },
         },
       },
     });
@@ -651,8 +656,15 @@ export async function POST(
     if (!membership || !connection) {
       return errorResponse(
         "DATABASE_UNAVAILABLE",
-        "Connect a Supabase database before editing it.",
+        "Connect a relational database before editing tables.",
         409,
+      );
+    }
+    if (connection.provider !== "supabase") {
+      return errorResponse(
+        "UNSUPPORTED_CAPABILITY",
+        "Relational SQL table edits are unsupported on Firebase connections.",
+        422,
       );
     }
 

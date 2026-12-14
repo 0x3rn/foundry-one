@@ -1,5 +1,8 @@
 import type { ProviderCapabilities, ProviderConnectionState, ProviderName } from "@foundry/types";
+import type { DocumentDatabaseProvider, RealtimeDatabaseProvider } from "./firebase-data";
 import type { DatabaseOperationsSnapshot, DatabaseSchemaSnapshot } from "./relational-insights";
+
+export * from "./firebase-data";
 
 import type {
   FunctionDetailSummary,
@@ -871,6 +874,8 @@ export interface SecurityProvider {
 
 export interface ProviderServices {
   readonly database?: DatabaseProvider;
+  readonly documentDatabase?: DocumentDatabaseProvider;
+  readonly realtimeDatabase?: RealtimeDatabaseProvider;
   readonly auth?: AuthProvider;
   readonly storage?: StorageProvider;
   readonly functions?: FunctionsProvider;

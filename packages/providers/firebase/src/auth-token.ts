@@ -30,9 +30,14 @@ export interface FirebaseHttpClient {
     init: {
       readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
       readonly headers: Readonly<Record<string, string>>;
-      readonly body?: string;
+      readonly body?: string | Uint8Array;
     },
   ): Promise<FirebaseHttpResponse>;
+}
+
+function toFetchBody(body: string | Uint8Array | undefined): string | Uint8Array | undefined {
+  if (body === undefined || typeof body === "string") return body;
+  return new Uint8Array(body);
 }
 
 export class FirebaseCredentialError extends Error {
@@ -55,7 +60,7 @@ export function createDefaultFirebaseHttpClient(
         const response = await globalThis.fetch(url, {
           method: init.method,
           headers: init.headers,
-          body: init.body,
+          body: toFetchBody(init.body) as never,
           signal: controller.signal,
         });
         const headers: Record<string, string> = {};

@@ -8,6 +8,8 @@ import { AuthManager } from "@/components/auth-manager";
 import { AlertsCenter } from "@/components/alerts-center";
 import { AnalyticsCenter } from "@/components/analytics-center";
 import { DatabaseExplorer } from "@/components/database-explorer";
+import { FirestoreExplorer } from "@/components/firestore-explorer";
+import { RealtimeDatabaseExplorer } from "@/components/realtime-database-explorer";
 import type { CommandPaletteAction } from "@/lib/alerts-search";
 import { ObservabilityCenter } from "@/components/observability-center";
 import { SecurityCenter } from "@/components/security-center";
@@ -147,6 +149,7 @@ export function DashboardShell({
   const [wizardProvider, setWizardProvider] = useState<"supabase" | "firebase">("supabase");
   const [renewalConnectionId, setRenewalConnectionId] = useState<string | undefined>();
   const [selectedProjectId, setSelectedProjectId] = useState(projectId);
+  const [firebaseDataMode, setFirebaseDataMode] = useState<"firestore" | "realtime">("firestore");
   const [activeNav, setActiveNav] = useState<
     | "overview"
     | "database"
@@ -912,8 +915,17 @@ export function DashboardShell({
                 ))}
               </div>
               {(() => {
+                const isFirebaseDatabase =
+                  selectedConnection?.provider === "firebase" ||
+                  (!capabilities.relationalDatabase &&
+                    !capabilities.sql &&
+                    Boolean(capabilities.documentDatabase || capabilities.realtimeDatabase));
                 const databaseAvailable = Boolean(
-                  capabilities.database || capabilities.relationalDatabase || capabilities.sql,
+                  capabilities.database ||
+                  capabilities.relationalDatabase ||
+                  capabilities.sql ||
+                  capabilities.documentDatabase ||
+                  capabilities.realtimeDatabase,
                 );
                 const authAvailable = Boolean(capabilities.authentication || capabilities.auth);
                 const storageAvailable = Boolean(capabilities.storage);
@@ -975,7 +987,7 @@ export function DashboardShell({
                           setActiveNav("database");
                         }}
                       >
-                        Database Explorer
+                        {isFirebaseDatabase ? "Firestore & RTDB" : "Database Explorer"}
                       </button>
                       <button
                         type="button"
@@ -1093,7 +1105,47 @@ export function DashboardShell({
                         </div>
                       )
                     ) : databaseAvailable ? (
-                      <DatabaseExplorer projectId={selectedProject.id} />
+                      isFirebaseDatabase ? (
+                        <div className="foundry-wizard-form">
+                          <div
+                            className="foundry-filter-pills"
+                            role="group"
+                            aria-label="Firebase database service"
+                          >
+                            {capabilities.documentDatabase !== false ? (
+                              <button
+                                className={firebaseDataMode === "firestore" ? "is-selected" : ""}
+                                type="button"
+                                onClick={() => setFirebaseDataMode("firestore")}
+                              >
+                                Cloud Firestore
+                              </button>
+                            ) : null}
+                            <button
+                              className={firebaseDataMode === "realtime" ? "is-selected" : ""}
+                              type="button"
+                              disabled={!capabilities.realtimeDatabase}
+                              onClick={() => setFirebaseDataMode("realtime")}
+                            >
+                              Realtime Database
+                              {!capabilities.realtimeDatabase ? " (URL unset)" : ""}
+                            </button>
+                          </div>
+                          {firebaseDataMode === "realtime" && capabilities.realtimeDatabase ? (
+                            <RealtimeDatabaseExplorer
+                              projectId={selectedProject.id}
+                              projectName={selectedProject.name}
+                            />
+                          ) : (
+                            <FirestoreExplorer
+                              projectId={selectedProject.id}
+                              projectName={selectedProject.name}
+                            />
+                          )}
+                        </div>
+                      ) : (
+                        <DatabaseExplorer projectId={selectedProject.id} />
+                      )
                     ) : (
                       <div className="foundry-database-empty foundry-database-empty-inset">
                         Database browsing is unavailable until a database credential is checked.

@@ -8,6 +8,7 @@ import type {
 } from "@foundry/providers-core";
 import { ProviderError } from "@foundry/providers-core";
 import type { ProviderCapabilities } from "@foundry/types";
+import { FirebaseAuthService } from "./auth";
 import {
   createDefaultFirebaseHttpClient,
   GoogleOAuthTokenManager,
@@ -17,6 +18,9 @@ import {
   type FirebaseHttpClient,
   type FirebaseHttpResponse,
 } from "./auth-token";
+import { FirebaseFirestoreService } from "./firestore";
+import { FirebaseRealtimeDatabaseService } from "./realtime-database";
+import { FirebaseStorageService } from "./storage";
 
 interface ProbeResult {
   readonly ok: boolean;
@@ -52,7 +56,7 @@ export interface FirebaseProviderOptions {
 
 export class FirebaseProvider implements BackendProvider {
   readonly name = "firebase" as const;
-  readonly services: ProviderServices = {};
+  readonly services: ProviderServices;
   private readonly credentials: FirebaseCredentials;
   private readonly client: FirebaseHttpClient;
   private readonly tokenManager: GoogleOAuthTokenManager;
@@ -66,6 +70,18 @@ export class FirebaseProvider implements BackendProvider {
     this.tokenManager =
       options.tokenManager ??
       new GoogleOAuthTokenManager(credentials, this.client, options.nowSeconds);
+    const serviceContext = {
+      credentials: this.credentials,
+      client: this.client,
+      tokenManager: this.tokenManager,
+    };
+    const realtimeDatabase = new FirebaseRealtimeDatabaseService(serviceContext);
+    this.services = {
+      documentDatabase: new FirebaseFirestoreService(serviceContext),
+      ...(realtimeDatabase.isConfigured() ? { realtimeDatabase } : {}),
+      auth: new FirebaseAuthService(serviceContext),
+      storage: new FirebaseStorageService(serviceContext),
+    };
   }
 
   private async probe(
@@ -303,3 +319,15 @@ export {
   type FirebaseHttpClient,
   type FirebaseHttpResponse,
 } from "./auth-token";
+export { FirebaseAuthService } from "./auth";
+export {
+  decodeFirestoreFields,
+  decodeFirestoreValue,
+  encodeFirestoreFields,
+  encodeFirestoreValue,
+  FirebaseFirestoreService,
+  normalizeFirestorePath,
+  type FirebaseServiceContext,
+} from "./firestore";
+export { FirebaseRealtimeDatabaseService, normalizeRtdbPath } from "./realtime-database";
+export { createGcsV4SignedUrl, FirebaseStorageService, sanitizeStorageObjectPath } from "./storage";

@@ -35,6 +35,7 @@
     "test:authorization-boundary": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-authorization-boundary.ts",
     "test:supabase-provider": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-supabase-provider.ts",
     "test:firebase-provider": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-firebase-provider.ts",
+    "test:firebase-management": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-firebase-management.ts",
     "test:auth-management": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-auth-management.ts",
     "test:storage-management": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-storage-management.ts",
     "test:security-center": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-security-center.ts",
