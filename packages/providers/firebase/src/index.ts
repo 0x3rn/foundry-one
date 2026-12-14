@@ -26,6 +26,7 @@ import {
 } from "./observability";
 import { FirebaseRealtimeDatabaseService } from "./realtime-database";
 import { FirebaseSecurityService } from "./security";
+import { FirebaseSecretsService } from "./secrets";
 import { FirebaseStorageService } from "./storage";
 
 interface ProbeResult {
@@ -91,6 +92,7 @@ export class FirebaseProvider implements BackendProvider {
       logs: new FirebaseLogsService(serviceContext),
       metrics: new FirebaseMetricsService(serviceContext),
       security: new FirebaseSecurityService(serviceContext),
+      secrets: new FirebaseSecretsService(serviceContext),
     };
   }
 
@@ -353,3 +355,4 @@ export {
   FirebaseSecurityService,
   validateSecurityRuleSyntax,
 } from "./security";
+export { FirebaseSecretsService } from "./secrets";

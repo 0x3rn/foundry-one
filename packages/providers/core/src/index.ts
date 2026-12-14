@@ -1,8 +1,10 @@
 import type { ProviderCapabilities, ProviderConnectionState, ProviderName } from "@foundry/types";
 import type { DocumentDatabaseProvider, RealtimeDatabaseProvider } from "./firebase-data";
 import type { DatabaseOperationsSnapshot, DatabaseSchemaSnapshot } from "./relational-insights";
+import type { SecretsProvider } from "./secrets";
 
 export * from "./firebase-data";
+export * from "./secrets";
 
 import type {
   FunctionDetailSummary,
@@ -900,6 +902,7 @@ export interface ProviderServices {
   readonly logs?: LogsProvider;
   readonly metrics?: MetricsProvider;
   readonly security?: SecurityProvider;
+  readonly secrets?: SecretsProvider;
 }
 
 export interface ProviderConnectionResult {

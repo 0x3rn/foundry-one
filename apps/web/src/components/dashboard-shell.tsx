@@ -8,6 +8,7 @@ import { AuthManager } from "@/components/auth-manager";
 import { AlertsCenter } from "@/components/alerts-center";
 import { AnalyticsCenter } from "@/components/analytics-center";
 import { EnvironmentComparison } from "@/components/environment-comparison";
+import { AutomationSettings } from "@/components/automation-settings";
 import { DatabaseExplorer } from "@/components/database-explorer";
 import { FirestoreExplorer } from "@/components/firestore-explorer";
 import { RealtimeDatabaseExplorer } from "@/components/realtime-database-explorer";
@@ -168,6 +169,7 @@ export function DashboardShell({
     | "analytics"
     | "alerts"
     | "environments"
+    | "settings"
   >("overview");
   const [commandQuery, setCommandQuery] = useState("");
   const [searchResults, setSearchResults] = useState<
@@ -424,6 +426,8 @@ export function DashboardShell({
                         setActiveNav("alerts");
                       } else if (item.key === "environments") {
                         setActiveNav("environments");
+                      } else if (item.key === "settings") {
+                        setActiveNav("settings");
                       }
                       setIsNavOpen(false);
                     }}
@@ -535,6 +539,11 @@ export function DashboardShell({
           {activeNav === "environments" ? (
             <section className="foundry-panel" aria-label="Cross-provider environments">
               <EnvironmentComparison workspaceId={workspaceId} />
+            </section>
+          ) : null}
+          {activeNav === "settings" ? (
+            <section className="foundry-panel" aria-label="Workspace automation settings">
+              <AutomationSettings workspaceId={workspaceId} />
             </section>
           ) : null}
           <section className="foundry-page-heading">

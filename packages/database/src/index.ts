@@ -51,6 +51,20 @@ export {
 } from "./security-finding-store";
 
 export { PrismaEnvironmentStore } from "./environment-store";
+export {
+  ALL_API_TOKEN_SCOPES,
+  ApiTokenAuthError,
+  generateApiToken,
+  hashApiToken,
+  PrismaApiTokenStore,
+  PrismaWebhookStore,
+  validateTokenRecord,
+  verifyApiTokenHash,
+  type ApiTokenScope,
+  type PublicApiTokenRecord,
+  type StoredWebhookSubscription,
+  type VerifiedApiTokenPrincipal,
+} from "./api-token-store";
 
 export class DatabaseConfigurationError extends Error {
   readonly code = "DATABASE_NOT_CONFIGURED" as const;

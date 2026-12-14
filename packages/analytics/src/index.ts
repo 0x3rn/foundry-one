@@ -15,6 +15,14 @@ export {
 } from "./environment-comparison";
 
 export {
+  ALL_WEBHOOK_EVENTS,
+  deliverFoundryWebhook,
+  type FoundryWebhookDeliveryInput,
+  type FoundryWebhookDeliveryResult,
+  type FoundryWebhookEventType,
+} from "./webhooks";
+
+export {
   assertSafeWebhookUrl,
   deliverAlertNotification,
   evaluateAlertRules,

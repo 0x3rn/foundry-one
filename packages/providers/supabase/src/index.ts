@@ -60,6 +60,7 @@ import {
   SupabaseMetricsService,
 } from "./observability";
 import { SupabaseSecurityService } from "./security";
+import { SupabaseSecretsService } from "./secrets";
 import { SupabaseStorageService } from "./storage";
 
 const SUPABASE_MANAGEMENT_API = "https://api.supabase.com";
@@ -2054,6 +2055,13 @@ export class SupabaseProvider implements BackendProvider {
     const functions: FunctionsProvider = new SupabaseFunctionsService(obsContext);
     const logs: LogsProvider = new SupabaseLogsService(obsContext);
     const metrics: MetricsProvider = new SupabaseMetricsService(obsContext);
+    const secrets = new SupabaseSecretsService({
+      projectReference: projectReference(this.credentials.projectUrl),
+      ...(this.credentials.managementApiToken
+        ? { managementApiToken: this.credentials.managementApiToken }
+        : {}),
+      client: this.client,
+    });
     this.services = {
       auth,
       storage,
@@ -2061,6 +2069,7 @@ export class SupabaseProvider implements BackendProvider {
       functions,
       logs,
       metrics,
+      secrets,
       ...(database ? { database } : {}),
     };
   }
@@ -2189,6 +2198,7 @@ export class SupabaseProvider implements BackendProvider {
 
 export { SupabaseStorageService, type SupabaseStorageServiceContext } from "./storage";
 export { SupabaseSecurityService, type SupabaseSecurityServiceContext } from "./security";
+export { SupabaseSecretsService } from "./secrets";
 export {
   SupabaseFunctionsService,
   SupabaseLogsService,
