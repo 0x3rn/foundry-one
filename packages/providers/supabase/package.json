@@ -6,6 +6,7 @@
   "types": "src/index.ts",
   "dependencies": {
     "@foundry/providers-core": "0.1.0",
+    "@foundry/security": "0.1.0",
     "postgres": "^3.4.9"
   },
   "scripts": {

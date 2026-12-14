@@ -5,6 +5,7 @@ import { capabilityIsAvailable, filterItems, paginateItems, type CapabilityKey }
 import { SupabaseConnectionWizard } from "@/components/supabase-connection-wizard";
 import { AuthManager } from "@/components/auth-manager";
 import { DatabaseExplorer } from "@/components/database-explorer";
+import { SecurityCenter } from "@/components/security-center";
 import { StorageManager } from "@/components/storage-manager";
 import {
   buildControlCenterSummary,
@@ -141,10 +142,10 @@ export function DashboardShell({
   const [renewalConnectionId, setRenewalConnectionId] = useState<string | undefined>();
   const [selectedProjectId, setSelectedProjectId] = useState(projectId);
   const [activeNav, setActiveNav] = useState<
-    "overview" | "database" | "authentication" | "storage"
+    "overview" | "database" | "authentication" | "storage" | "security"
   >("overview");
   const [activeProjectSurface, setActiveProjectSurface] = useState<
-    "database" | "authentication" | "storage"
+    "database" | "authentication" | "storage" | "security"
   >("database");
 
   const summary = useMemo(() => buildControlCenterSummary(controlCenter), [controlCenter]);
@@ -293,8 +294,18 @@ export function DashboardShell({
             <div className="foundry-nav-group" key={group.label}>
               <p className="foundry-nav-label">{group.label}</p>
               {group.items.map((item) => {
+                const securityReady =
+                  item.key === "security" &&
+                  Boolean(
+                    capabilities.security ||
+                    capabilities.database ||
+                    capabilities.storage ||
+                    capabilities.authentication,
+                  );
                 const isUnsupported =
-                  item.capability && !capabilityIsAvailable(capabilities, item.capability);
+                  item.capability &&
+                  !securityReady &&
+                  !capabilityIsAvailable(capabilities, item.capability);
                 const isActive = item.key === activeNav;
                 return (
                   <button
@@ -316,6 +327,9 @@ export function DashboardShell({
                       } else if (item.key === "storage") {
                         setActiveNav("storage");
                         setActiveProjectSurface("storage");
+                      } else if (item.key === "security") {
+                        setActiveNav("security");
+                        setActiveProjectSurface("security");
                       }
                       setIsNavOpen(false);
                     }}
@@ -806,12 +820,16 @@ export function DashboardShell({
                 );
                 const authAvailable = Boolean(capabilities.authentication || capabilities.auth);
                 const storageAvailable = Boolean(capabilities.storage);
+                const securityAvailable = Boolean(
+                  capabilities.security || databaseAvailable || authAvailable || storageAvailable,
+                );
                 const surfaceAvailability = {
                   database: databaseAvailable,
                   authentication: authAvailable,
                   storage: storageAvailable,
+                  security: securityAvailable,
                 };
-                const effectiveSurface: "database" | "authentication" | "storage" =
+                const effectiveSurface: "database" | "authentication" | "storage" | "security" =
                   surfaceAvailability[activeProjectSurface]
                     ? activeProjectSurface
                     : databaseAvailable
@@ -820,7 +838,9 @@ export function DashboardShell({
                         ? "authentication"
                         : storageAvailable
                           ? "storage"
-                          : activeProjectSurface;
+                          : securityAvailable
+                            ? "security"
+                            : activeProjectSurface;
 
                 return (
                   <>
@@ -868,6 +888,19 @@ export function DashboardShell({
                       >
                         Storage
                       </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={effectiveSurface === "security"}
+                        disabled={!securityAvailable}
+                        className={effectiveSurface === "security" ? "is-active" : ""}
+                        onClick={() => {
+                          setActiveProjectSurface("security");
+                          setActiveNav("security");
+                        }}
+                      >
+                        Security
+                      </button>
                     </div>
                     {effectiveSurface === "authentication" ? (
                       authAvailable ? (
@@ -892,6 +925,17 @@ export function DashboardShell({
                         <div className="foundry-database-empty foundry-database-empty-inset">
                           Storage management is unavailable until provider storage access is
                           checked.
+                        </div>
+                      )
+                    ) : effectiveSurface === "security" ? (
+                      securityAvailable ? (
+                        <SecurityCenter
+                          projectId={selectedProject.id}
+                          projectName={selectedProject.name}
+                        />
+                      ) : (
+                        <div className="foundry-database-empty foundry-database-empty-inset">
+                          Security scanning is unavailable until a provider connection is checked.
                         </div>
                       )
                     ) : databaseAvailable ? (

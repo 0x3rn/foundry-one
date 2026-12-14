@@ -4278,3 +4278,178 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+
+.foundry-security-shell {
+  display: grid;
+  gap: 14px;
+  padding: 20px 25px 26px;
+}
+.foundry-security-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.foundry-security-header h3 {
+  margin: 4px 0 2px;
+  font-size: 16px;
+  color: var(--ink);
+}
+.foundry-security-subtitle {
+  margin: 0;
+  color: var(--ink-faint);
+  font-size: 11px;
+}
+.foundry-security-score-grid {
+  display: grid;
+  grid-template-columns: 1.5fr repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.foundry-security-overall-card,
+.foundry-security-component-card {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.foundry-security-overall-card span,
+.foundry-security-component-card span {
+  color: var(--ink-faint);
+  font-size: 9px;
+  text-transform: uppercase;
+}
+.foundry-security-score-value {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.foundry-security-score-value strong {
+  font-size: 24px;
+  color: var(--ink);
+}
+.foundry-security-score-value small,
+.foundry-security-overall-card p,
+.foundry-security-component-card small {
+  margin: 0;
+  color: var(--ink-faint);
+  font-size: 10px;
+}
+.foundry-security-component-card strong {
+  font-size: 16px;
+  color: var(--ink);
+}
+.foundry-security-history-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--ink-faint);
+}
+.foundry-security-history-pill {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+.foundry-security-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.foundry-security-filters input,
+.foundry-security-filters select,
+.foundry-security-builder-grid input,
+.foundry-security-builder-grid select,
+.foundry-security-inline-field input {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 10px;
+}
+.foundry-security-filters input {
+  flex: 1;
+  min-width: 200px;
+}
+.foundry-security-findings-list {
+  display: grid;
+  gap: 10px;
+}
+.foundry-security-finding-card {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.foundry-security-finding-card h4 {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink);
+}
+.foundry-security-finding-card p {
+  margin: 0;
+  font-size: 10px;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+.foundry-security-finding-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.foundry-security-finding-badges,
+.foundry-security-finding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.foundry-security-finding-meta {
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+.foundry-security-builder-form {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  margin-bottom: 12px;
+}
+.foundry-security-builder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+.foundry-security-builder-grid label,
+.foundry-security-inline-field {
+  display: grid;
+  gap: 4px;
+  font-size: 9px;
+  color: var(--ink-faint);
+}
+.foundry-security-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+@media (max-width: 960px) {
+  .foundry-security-score-grid {
+    grid-template-columns: 1fr;
+  }
+}

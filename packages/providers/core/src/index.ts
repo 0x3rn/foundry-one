@@ -1,6 +1,33 @@
 import type { ProviderCapabilities, ProviderConnectionState, ProviderName } from "@foundry/types";
 import type { DatabaseOperationsSnapshot, DatabaseSchemaSnapshot } from "./relational-insights";
 
+import type {
+  DatabaseExposureEntry,
+  RlsPolicyMutationInput,
+  RlsPolicyMutationResult,
+  RlsPolicyPreviewResult,
+  SecurityCapabilities,
+  SecurityScanReport,
+} from "./security";
+
+export {
+  type DatabaseExposureEntry,
+  type NormalizedSecurityFindingInput,
+  type RlsPolicyMutationInput,
+  type RlsPolicyMutationResult,
+  type RlsPolicyPattern,
+  type RlsPolicyPreviewResult,
+  type SecurityCapabilities,
+  type SecurityComponentScore,
+  type SecurityDomain,
+  type SecurityFindingSeverity,
+  type SecurityFindingState,
+  type SecurityScanReport,
+  type SecurityScoreSummary,
+  type SecurityTablePolicySummary,
+  type StoredSecurityFindingRecord,
+} from "./security";
+
 export {
   analyzeDatabaseMaintenance,
   buildDatabaseRelationshipGraph,
@@ -797,6 +824,11 @@ export interface MetricsProvider {
 
 export interface SecurityProvider {
   listFindings(): Promise<readonly NormalizedFinding[]>;
+  getSecurityCapabilities?(): Promise<SecurityCapabilities>;
+  runSecurityScan?(): Promise<SecurityScanReport>;
+  listTablePolicies?(schema?: string): Promise<readonly DatabaseExposureEntry[]>;
+  previewRlsMutation?(input: RlsPolicyMutationInput): Promise<RlsPolicyPreviewResult>;
+  applyRlsMutation?(input: RlsPolicyMutationInput): Promise<RlsPolicyMutationResult>;
 }
 
 export interface ProviderServices {

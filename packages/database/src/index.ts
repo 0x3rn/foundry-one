@@ -34,6 +34,13 @@ export {
   type UpsertSchemaSnapshotScheduleInput,
 } from "./schema-snapshot-store";
 
+export {
+  PrismaSecurityFindingStore,
+  SecurityFindingNotFoundError,
+  type SecurityScoreHistoryPoint,
+  type SyncSecurityFindingsResult,
+} from "./security-finding-store";
+
 export class DatabaseConfigurationError extends Error {
   readonly code = "DATABASE_NOT_CONFIGURED" as const;
 

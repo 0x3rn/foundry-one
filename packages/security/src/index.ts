@@ -3,6 +3,17 @@ import { Buffer } from "node:buffer";
 import type { WorkspaceRole } from "@foundry/types";
 import type { AuditLogEntry, AuditLogWriter } from "@foundry/observability";
 
+export {
+  buildRlsPolicySql,
+  computeSecurityScore,
+  reconcileSecurityFindings,
+  RlsSqlValidationError,
+  type ExistingFindingSnapshot,
+  type FindingReconciliationResult,
+  type ReconciledFindingTransition,
+  type ScoreableSecurityFinding,
+} from "./security-scoring";
+
 export type Permission =
   | "workspace.view"
   | "workspace.manage"
@@ -131,6 +142,8 @@ export type SensitiveAction =
   | "bucket.delete"
   | "storage.delete"
   | "auth.rules.change"
+  | "security.policy.change"
+  | "rls.disable"
   | "sql.destructive";
 
 const confirmationActions: readonly SensitiveAction[] = [
@@ -142,6 +155,8 @@ const confirmationActions: readonly SensitiveAction[] = [
   "bucket.delete",
   "storage.delete",
   "auth.rules.change",
+  "security.policy.change",
+  "rls.disable",
   "sql.destructive",
 ];
 

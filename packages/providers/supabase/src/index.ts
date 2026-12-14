@@ -40,6 +40,7 @@ import type {
   ProviderProjectMetadata,
   ProviderServices,
   ProviderScalar,
+  SecurityProvider,
   StorageProvider,
 } from "@foundry/providers-core";
 import {
@@ -50,6 +51,7 @@ import {
 } from "@foundry/providers-core";
 import type { ProviderCapabilities } from "@foundry/types";
 import { SupabaseAuthService } from "./auth";
+import { SupabaseSecurityService } from "./security";
 import { SupabaseStorageService } from "./storage";
 
 const SUPABASE_MANAGEMENT_API = "https://api.supabase.com";
@@ -2027,9 +2029,18 @@ export class SupabaseProvider implements BackendProvider {
           httpClient: this.client,
         })
       : undefined;
+    const security: SecurityProvider = new SupabaseSecurityService({
+      credentials: this.credentials,
+      client: this.client,
+      databaseClient: this.databaseClient,
+      storageService: storage,
+      authService: auth,
+      projectReference: projectReference(this.credentials.projectUrl),
+    });
     this.services = {
       auth,
       storage,
+      security,
       ...(database ? { database } : {}),
     };
   }
@@ -2073,6 +2084,7 @@ export class SupabaseProvider implements BackendProvider {
       sql: database.ok,
       auth: auth.ok,
       storage: storage.ok,
+      security: Boolean(database.ok || storage.ok || auth.ok),
     };
 
     const probes = [
@@ -2153,6 +2165,7 @@ export class SupabaseProvider implements BackendProvider {
 }
 
 export { SupabaseStorageService, type SupabaseStorageServiceContext } from "./storage";
+export { SupabaseSecurityService, type SupabaseSecurityServiceContext } from "./security";
 
 export class SupabaseProviderFactory implements BackendProviderFactory {
   readonly name = "supabase" as const;
