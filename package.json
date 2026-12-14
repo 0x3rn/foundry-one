@@ -40,6 +40,7 @@
     "test:observability": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-observability.ts",
     "test:analytics-jobs": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-analytics-jobs.ts",
     "test:alerts-search": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-alerts-search.ts",
+    "test:mvp-hardening": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-mvp-hardening.ts",
     "test:control-center": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-control-center.ts",
     "test:database-transfer": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-database-transfer.ts",
     "test:database-row-editor": "node --import ./scripts/test-runtime-shim.mjs --import tsx --test scripts/test-database-row-editor.ts",

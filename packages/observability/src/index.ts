@@ -1,4 +1,14 @@
 export {
+  buildScrubbedSentryEvent,
+  reportErrorToSentry,
+  resolveCorrelationId,
+  withCorrelationHeaders,
+  type CorrelationContext,
+  type ScrubbedSentryEvent,
+  type SentryReportInput,
+} from "./sentry";
+
+export {
   computeErrorSignature,
   groupRecurringErrors,
   redactLogEntry,
@@ -43,7 +53,7 @@ export interface StructuredLogSink {
 }
 
 const sensitiveKey =
-  /(password|secret|token|credential|authorization|api[-_]?key|private[-_]?key)/i;
+  /(password|secret|token|credential|authorization|api[-_]?key|private[-_]?key|service[-_]?role[-_]?key|encryption[-_]?key)/i;
 
 export function redactSensitiveMetadata(
   value: Readonly<Record<string, unknown>>,
