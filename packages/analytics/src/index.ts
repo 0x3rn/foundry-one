@@ -1,6 +1,20 @@
 import type { EnvironmentName, ProviderConnectionState, ProviderName } from "@foundry/types";
 
 export {
+  buildUnifiedTimeline,
+  compareEnvironments,
+  groupLogicalApplications,
+  type DimensionComparability,
+  type DriftSeverity,
+  type EnvironmentComparisonDimension,
+  type EnvironmentComparisonReport,
+  type EnvironmentProjectSnapshot,
+  type LogicalApplicationGroup,
+  type UnifiedTimelineEvent,
+  type UnifiedTimelineEventKind,
+} from "./environment-comparison";
+
+export {
   assertSafeWebhookUrl,
   deliverAlertNotification,
   evaluateAlertRules,

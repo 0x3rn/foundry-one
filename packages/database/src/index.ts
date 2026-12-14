@@ -50,6 +50,8 @@ export {
   type SyncSecurityFindingsResult,
 } from "./security-finding-store";
 
+export { PrismaEnvironmentStore } from "./environment-store";
+
 export class DatabaseConfigurationError extends Error {
   readonly code = "DATABASE_NOT_CONFIGURED" as const;
 

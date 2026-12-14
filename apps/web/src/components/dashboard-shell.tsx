@@ -7,6 +7,7 @@ import { FirebaseConnectionWizard } from "@/components/firebase-connection-wizar
 import { AuthManager } from "@/components/auth-manager";
 import { AlertsCenter } from "@/components/alerts-center";
 import { AnalyticsCenter } from "@/components/analytics-center";
+import { EnvironmentComparison } from "@/components/environment-comparison";
 import { DatabaseExplorer } from "@/components/database-explorer";
 import { FirestoreExplorer } from "@/components/firestore-explorer";
 import { RealtimeDatabaseExplorer } from "@/components/realtime-database-explorer";
@@ -49,7 +50,13 @@ interface ProjectRow {
 
 const navigationGroups: Array<{ label: string; items: NavigationItem[] }> = [
   { label: "Command", items: [{ label: "Overview", key: "overview" }] },
-  { label: "Estate", items: [{ label: "Projects", key: "projects", status: "Empty" }] },
+  {
+    label: "Estate",
+    items: [
+      { label: "Projects", key: "projects", status: "Empty" },
+      { label: "Environments", key: "environments" },
+    ],
+  },
   {
     label: "Surface",
     items: [
@@ -160,6 +167,7 @@ export function DashboardShell({
     | "security"
     | "analytics"
     | "alerts"
+    | "environments"
   >("overview");
   const [commandQuery, setCommandQuery] = useState("");
   const [searchResults, setSearchResults] = useState<
@@ -414,6 +422,8 @@ export function DashboardShell({
                         setActiveNav("analytics");
                       } else if (item.key === "alerts") {
                         setActiveNav("alerts");
+                      } else if (item.key === "environments") {
+                        setActiveNav("environments");
                       }
                       setIsNavOpen(false);
                     }}
@@ -520,6 +530,11 @@ export function DashboardShell({
           {activeNav === "alerts" ? (
             <section className="foundry-panel" aria-label="Workspace alerts">
               <AlertsCenter workspaceId={workspaceId} />
+            </section>
+          ) : null}
+          {activeNav === "environments" ? (
+            <section className="foundry-panel" aria-label="Cross-provider environments">
+              <EnvironmentComparison workspaceId={workspaceId} />
             </section>
           ) : null}
           <section className="foundry-page-heading">
