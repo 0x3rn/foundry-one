@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import { capabilityIsAvailable, filterItems, paginateItems, type CapabilityKey } from "@foundry/ui";
 import { SupabaseConnectionWizard } from "@/components/supabase-connection-wizard";
 import { AuthManager } from "@/components/auth-manager";
+import { AlertsCenter } from "@/components/alerts-center";
 import { AnalyticsCenter } from "@/components/analytics-center";
 import { DatabaseExplorer } from "@/components/database-explorer";
+import type { CommandPaletteAction } from "@/lib/alerts-search";
 import { ObservabilityCenter } from "@/components/observability-center";
 import { SecurityCenter } from "@/components/security-center";
 import { StorageManager } from "@/components/storage-manager";
@@ -152,7 +154,20 @@ export function DashboardShell({
     | "observability"
     | "security"
     | "analytics"
+    | "alerts"
   >("overview");
+  const [commandQuery, setCommandQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<
+    readonly {
+      readonly id: string;
+      readonly category: string;
+      readonly title: string;
+      readonly subtitle: string;
+      readonly projectId?: string;
+      readonly surface: "overview" | "database" | "security" | "alerts";
+    }[]
+  >([]);
+  const [commandActions, setCommandActions] = useState<readonly CommandPaletteAction[]>([]);
   const [activeProjectSurface, setActiveProjectSurface] = useState<
     "database" | "authentication" | "storage" | "functions" | "observability" | "security"
   >("database");
@@ -230,6 +245,35 @@ export function DashboardShell({
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
   }, []);
+
+  useEffect(() => {
+    if (!isCommandOpen) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ q: commandQuery });
+      if (workspaceId) params.set("workspaceId", workspaceId);
+      fetch(`/api/search?${params.toString()}`)
+        .then(async (res) => {
+          const json = (await res.json()) as {
+            readonly data?: {
+              readonly results?: typeof searchResults;
+              readonly actions?: readonly CommandPaletteAction[];
+            };
+          };
+          if (!active || !res.ok || !json.data) return;
+          setSearchResults(json.data.results ?? []);
+          setCommandActions(json.data.actions ?? []);
+        })
+        .catch(() => {
+          // Keep static fallback controls if search request fails.
+        });
+    }, 120);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [commandQuery, isCommandOpen, workspaceId]);
 
   function toggleTheme() {
     const nextIsDark = !isDark;
@@ -323,11 +367,13 @@ export function DashboardShell({
                 const analyticsReady =
                   item.key === "analytics" &&
                   Boolean(capabilities.analytics || summary.totalProjects > 0);
+                const alertsReady = item.key === "alerts" && Boolean(workspaceId);
                 const isUnsupported =
                   item.capability &&
                   !securityReady &&
                   !obsReady &&
                   !analyticsReady &&
+                  !alertsReady &&
                   !capabilityIsAvailable(capabilities, item.capability);
                 const isActive = item.key === activeNav;
                 return (
@@ -361,6 +407,8 @@ export function DashboardShell({
                         setActiveProjectSurface("security");
                       } else if (item.key === "analytics") {
                         setActiveNav("analytics");
+                      } else if (item.key === "alerts") {
+                        setActiveNav("alerts");
                       }
                       setIsNavOpen(false);
                     }}
@@ -462,6 +510,11 @@ export function DashboardShell({
                   setActiveNav("overview");
                 }}
               />
+            </section>
+          ) : null}
+          {activeNav === "alerts" ? (
+            <section className="foundry-panel" aria-label="Workspace alerts">
+              <AlertsCenter workspaceId={workspaceId} />
             </section>
           ) : null}
           <section className="foundry-page-heading">
@@ -1118,33 +1171,92 @@ export function DashboardShell({
           >
             <div className="foundry-command-input">
               <span className="foundry-search-icon" aria-hidden="true" />
-              <input autoFocus placeholder="Jump to a surface, project, or action..." />
+              <input
+                autoFocus
+                value={commandQuery}
+                onChange={(event) => setCommandQuery(event.target.value)}
+                placeholder="Search projects, queries, findings, alerts, or run an action..."
+              />
               <kbd>esc</kbd>
             </div>
+            {searchResults.length > 0 ? (
+              <div className="foundry-command-section">
+                <p>Workspace search results</p>
+                {searchResults.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (item.projectId) setSelectedProjectId(item.projectId);
+                      if (item.surface === "database") {
+                        setActiveProjectSurface("database");
+                        setActiveNav("database");
+                      } else if (item.surface === "security") {
+                        setActiveProjectSurface("security");
+                        setActiveNav("security");
+                      } else if (item.surface === "alerts") {
+                        setActiveNav("alerts");
+                      } else {
+                        setActiveNav("overview");
+                      }
+                      setIsCommandOpen(false);
+                    }}
+                  >
+                    <span className="command-symbol">→</span>
+                    <span>
+                      <strong>{item.title}</strong>
+                      <small>{item.subtitle}</small>
+                    </span>
+                    <kbd>↵</kbd>
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div className="foundry-command-section">
-              <p>Suggested actions</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCommandOpen(false);
-                  setIsWizardOpen(true);
-                }}
-              >
-                <span className="command-symbol">+</span>
-                <span>
-                  <strong>Connect a backend</strong>
-                  <small>Start a new provider connection</small>
-                </span>
-                <kbd>↵</kbd>
-              </button>
-              <button type="button" onClick={() => setIsCommandOpen(false)}>
-                <span className="command-symbol">⌁</span>
-                <span>
-                  <strong>View workspace settings</strong>
-                  <small>Members, permissions, and preferences</small>
-                </span>
-                <kbd>⌘ ,</kbd>
-              </button>
+              <p>Quick actions</p>
+              {commandActions.length > 0 ? (
+                commandActions.map((action) => (
+                  <button
+                    key={action.id}
+                    type="button"
+                    onClick={() => {
+                      setIsCommandOpen(false);
+                      if (action.targetSurface === "wizard") {
+                        setIsWizardOpen(true);
+                      } else if (action.targetSurface === "alerts") {
+                        setActiveNav("alerts");
+                      } else if (action.targetSurface === "analytics") {
+                        setActiveNav("analytics");
+                      } else {
+                        setActiveProjectSurface(action.targetSurface);
+                        setActiveNav(action.targetSurface);
+                      }
+                    }}
+                  >
+                    <span className="command-symbol">+</span>
+                    <span>
+                      <strong>{action.label}</strong>
+                      <small>{action.description}</small>
+                    </span>
+                    <kbd>↵</kbd>
+                  </button>
+                ))
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCommandOpen(false);
+                    setIsWizardOpen(true);
+                  }}
+                >
+                  <span className="command-symbol">+</span>
+                  <span>
+                    <strong>Connect a backend</strong>
+                    <small>Start a new provider connection</small>
+                  </span>
+                  <kbd>↵</kbd>
+                </button>
+              )}
             </div>
             <div className="foundry-command-footer">
               <span>

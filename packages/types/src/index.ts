@@ -4,6 +4,12 @@ export type WorkspaceRole = "owner" | "admin" | "developer" | "analyst" | "viewe
 
 export type EnvironmentName = "production" | "staging" | "development";
 
+export type AlertSeverity = "critical" | "high" | "medium" | "low" | "informational";
+
+export type NotificationChannel = "inbox" | "email" | "slack" | "discord" | "telegram" | "webhook";
+
+export type NotificationStatus = "pending" | "delivered" | "failed";
+
 export type ProviderConnectionState =
   | "pending"
   | "healthy"

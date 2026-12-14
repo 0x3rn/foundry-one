@@ -1,5 +1,21 @@
 import type { EnvironmentName, ProviderConnectionState, ProviderName } from "@foundry/types";
 
+export {
+  assertSafeWebhookUrl,
+  deliverAlertNotification,
+  evaluateAlertRules,
+  signWebhookPayload,
+  WebhookUrlValidationError,
+  type AlertConditionConfig,
+  type AlertConditionKind,
+  type AlertEvaluationProjectContext,
+  type AlertRuleInput,
+  type NotificationDeliveryResult,
+  type NotificationFetchLike,
+  type RecentNotificationFingerprint,
+  type TriggeredAlertEvent,
+} from "./alerts";
+
 export interface MetricSnapshot {
   readonly projectId: string;
   readonly capturedAt: string;

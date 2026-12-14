@@ -2,6 +2,14 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "@prisma/client";
 
 export { Prisma, PrismaClient };
+export {
+  AlertRuleNotFoundError,
+  PrismaAlertStore,
+  PrismaGlobalSearchStore,
+  type GlobalSearchResultItem,
+  type StoredAlertRule,
+  type StoredNotificationEntry,
+} from "./alert-store";
 export { PrismaAnalyticsStore } from "./analytics-store";
 export { PrismaAuditLogWriter } from "./audit-log-writer";
 export {
