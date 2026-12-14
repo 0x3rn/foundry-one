@@ -1,6 +1,34 @@
 import type { EnvironmentName, ProviderConnectionState, ProviderName } from "@foundry/types";
 
 export {
+  buildGlobalAttentionQueue,
+  computeCostMonitoringSummary,
+  DEFAULT_USAGE_PRICING,
+  detectMetricAnomalies,
+  type AnomalyDetectionOptions,
+  type AnomalyDetectionReport,
+  type AnomalyMetricKind,
+  type AnomalySeverity,
+  type AttentionHealthInput,
+  type AttentionQueueCategory,
+  type AttentionQueueItem,
+  type AttentionSecurityInput,
+  type CostAttributionSource,
+  type CostCategory,
+  type CostCategoryBreakdown,
+  type CostMonitoringSummary,
+  type DetectedAnomaly,
+  type MetricSamplePoint,
+  type MetricSeriesInput,
+  type ProjectCostInput,
+  type ProjectCostSummary,
+  type ProjectUsageTelemetry,
+  type ProviderCostAggregate,
+  type SuppressedSeriesReason,
+  type UsagePricingTable,
+} from "./cost-anomalies";
+
+export {
   AiDiagnosticSafetyError,
   assertPromptScrubbed,
   runAiDiagnostic,

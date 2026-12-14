@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { CrossProjectAnalyticsSummary } from "@foundry/analytics";
+import { CostScalingPanel } from "@/components/cost-scaling-panel";
 import { formatBytes, formatCount } from "@/lib/control-center";
 
 interface ScheduleEntry {
@@ -324,6 +325,13 @@ export function AnalyticsCenter({ workspaceId, onSelectProject }: AnalyticsCente
           </div>
         )}
       </div>
+      <CostScalingPanel
+        workspaceId={workspaceId}
+        windowDays={windowDays}
+        primaryProjectId={summary.comparisonRows[0]?.projectId}
+        primaryProjectName={summary.comparisonRows[0]?.projectName}
+        onSelectProject={onSelectProject}
+      />
     </div>
   );
 }

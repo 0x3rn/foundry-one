@@ -99,13 +99,15 @@ export {
   type SchemaDiffChangeType,
 } from "./relational-insights";
 
+export type RegisteredProviderName = ProviderName | (string & {});
+
 export type ProviderScalar = string | number | boolean | null;
 export type ProviderRecord = Readonly<Record<string, ProviderScalar | ProviderScalar[]>>;
 
 export interface ProviderProjectMetadata {
   readonly id: string;
   readonly name: string;
-  readonly provider: ProviderName;
+  readonly provider: RegisteredProviderName;
   readonly region?: string;
   readonly environment?: string;
 }
@@ -912,7 +914,7 @@ export interface ProviderConnectionResult {
 }
 
 export interface BackendProvider {
-  readonly name: ProviderName;
+  readonly name: RegisteredProviderName;
   readonly services: ProviderServices;
   connect(): Promise<ProviderConnectionResult>;
   disconnect(): Promise<void>;
@@ -931,7 +933,7 @@ export type ProviderErrorCode =
 
 export class ProviderError extends Error {
   readonly code: ProviderErrorCode;
-  readonly provider: ProviderName;
+  readonly provider: RegisteredProviderName;
   readonly operation: string;
   readonly retryable: boolean;
 
@@ -939,7 +941,7 @@ export class ProviderError extends Error {
     code: ProviderErrorCode,
     message: string,
     options: {
-      readonly provider: ProviderName;
+      readonly provider: RegisteredProviderName;
       readonly operation: string;
       readonly retryable?: boolean;
       readonly cause?: unknown;
@@ -957,7 +959,7 @@ export class ProviderError extends Error {
 export function requireCapability(
   capabilities: ProviderCapabilities,
   capability: keyof ProviderCapabilities,
-  context: { readonly provider: ProviderName; readonly operation: string },
+  context: { readonly provider: RegisteredProviderName; readonly operation: string },
 ): void {
   if (!capabilities[capability]) {
     throw new ProviderError(
@@ -969,7 +971,7 @@ export function requireCapability(
 }
 
 export function permissionMissing(context: {
-  readonly provider: ProviderName;
+  readonly provider: RegisteredProviderName;
   readonly operation: string;
 }): ProviderError {
   return new ProviderError(
@@ -986,7 +988,7 @@ export interface ProviderFactoryContext {
 }
 
 export interface BackendProviderFactory {
-  readonly name: ProviderName;
+  readonly name: RegisteredProviderName;
   create(context: ProviderFactoryContext): Promise<BackendProvider>;
 }
 
@@ -1031,7 +1033,7 @@ export class ProviderLifecycle {
 }
 
 export class ProviderRegistry {
-  private readonly factories = new Map<ProviderName, BackendProviderFactory>();
+  private readonly factories = new Map<RegisteredProviderName, BackendProviderFactory>();
 
   register(factory: BackendProviderFactory): void {
     if (this.factories.has(factory.name)) {
@@ -1047,11 +1049,14 @@ export class ProviderRegistry {
     this.factories.set(factory.name, factory);
   }
 
-  list(): readonly ProviderName[] {
+  list(): readonly RegisteredProviderName[] {
     return [...this.factories.keys()];
   }
 
-  async create(name: ProviderName, context: ProviderFactoryContext): Promise<ProviderLifecycle> {
+  async create(
+    name: RegisteredProviderName,
+    context: ProviderFactoryContext,
+  ): Promise<ProviderLifecycle> {
     const factory = this.factories.get(name);
     if (!factory) {
       throw new ProviderError(

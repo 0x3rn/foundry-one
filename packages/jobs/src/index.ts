@@ -24,6 +24,17 @@ export {
   type TriggerScheduleDefinition,
 } from "./metric-jobs";
 
+export {
+  DEFAULT_OPERATIONAL_SCALING_POLICY,
+  evaluateScalingPlan,
+  SCALING_POLICY_BOUNDS,
+  ScalingPolicyValidationError,
+  validateOperationalScalingPolicy,
+  type CacheStrategyMode,
+  type OperationalScalingPolicy,
+  type ScalingPlanEvaluation,
+} from "./scaling-controls";
+
 export interface JobHandler<TInput> {
   run(input: TInput): Promise<void>;
 }
