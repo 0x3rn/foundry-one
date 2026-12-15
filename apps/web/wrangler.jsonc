@@ -34,6 +34,45 @@
   "ai": {
     "binding": "AI",
   },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "307a82a74a50435d9a5e0422e3f1117b",
+    },
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "FOUNDRY_CACHE",
+      "id": "75311d1d02764dd0a0ea0e83bc4ba4b9",
+    },
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "FOUNDRY_EVENTS_QUEUE",
+        "queue": "foundry-events",
+      },
+    ],
+    "consumers": [
+      {
+        "queue": "foundry-events",
+        "max_batch_size": 10,
+        "max_retries": 5,
+        "dead_letter_queue": "foundry-events-dlq",
+      },
+    ],
+  },
+  "send_email": [
+    {
+      "name": "EMAIL",
+    },
+  ],
+  "r2_buckets": [
+    {
+      "binding": "FOUNDRY_EXPORTS",
+      "bucket_name": "foundry-one-exports",
+    },
+  ],
   "ratelimits": [
     {
       "name": "API_RATE_LIMITER",
@@ -64,21 +103,4 @@
     "FOUNDRY_CREDENTIAL_KEY_VERSION": "1",
     "CLOUDFLARE_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
   },
-  // Account-scoped bindings to uncomment once created in your Cloudflare account:
-  // "hyperdrive": [
-  //   { "binding": "HYPERDRIVE", "id": "<HYPERDRIVE_CONFIG_ID>" }
-  // ],
-  // "kv_namespaces": [
-  //   { "binding": "FOUNDRY_CACHE", "id": "<KV_NAMESPACE_ID>" }
-  // ],
-  // "queues": {
-  //   "producers": [{ "binding": "FOUNDRY_EVENTS_QUEUE", "queue": "foundry-events" }],
-  //   "consumers": [{ "queue": "foundry-events", "max_batch_size": 10, "max_retries": 5, "dead_letter_queue": "foundry-events-dlq" }]
-  // },
-  // "send_email": [
-  //   { "name": "EMAIL" }
-  // ],
-  // "r2_buckets": [
-  //   { "binding": "FOUNDRY_EXPORTS", "bucket_name": "foundry-one-exports" }
-  // ]
 }
